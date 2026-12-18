@@ -47,6 +47,7 @@ import {
   renderOAuthCallbackHtml,
   setOAuthStateNonceCookie,
 } from '../utils/oauthPopup.ts';
+import { toUserFriendlyError } from '../utils/userErrors.ts';
 
 const router = express.Router();
 
@@ -259,8 +260,8 @@ router.post(
         inquiryId: String(inquiry._id),
         submittedAt: submittedAt.toISOString(),
         message: emailResult.sent
-          ? `Your support inquiry (#${String(inquiry._id).slice(-6)}) has been sent. We will reply directly to ${email} within one business day.`
-          : `Your support inquiry (#${String(inquiry._id).slice(-6)}) has been saved in our system, though immediate email notification could not be completed. Our team has recorded your message.`,
+          ? `Your support inquiry (#${String(inquiry._id).slice(-6)}) has been sent to Traffic Pilot. Our team will reply within one business day.`
+          : `Your support inquiry (#${String(inquiry._id).slice(-6)}) has been saved with Traffic Pilot. Our team has recorded your message.`,
       });
     } catch {
       return res.status(500).json({ error: 'Could not submit inquiry. Please try again.' });
@@ -417,7 +418,11 @@ router.post('/websites/connect', authenticate, async (req: AuthenticatedRequest,
     return res.status(201).json({ website });
   } catch (err) {
     return res.status(400).json({
-      error: err instanceof Error ? err.message : 'Invalid website URL.',
+      error: toUserFriendlyError(
+        err,
+        'Please enter a valid website URL (example: https://yourbusiness.com).',
+        'website'
+      ),
     });
   }
 });
@@ -513,7 +518,11 @@ router.post('/audits/start', authenticate, rateLimit('audit_start', 8, 10 * 60 *
     return res.status(202).json({ audit, website });
   } catch (err) {
     return res.status(400).json({
-      error: err instanceof Error ? err.message : 'Unable to start website audit.',
+      error: toUserFriendlyError(
+        err,
+        'We could not start your website audit right now. Please check your website URL and try again.',
+        'audit'
+      ),
     });
   }
 });
@@ -712,8 +721,11 @@ router.post(
       });
     } catch (err) {
       return res.status(400).json({
-        error:
-          err instanceof Error ? err.message : 'Unable to generate recommendations for this audit.',
+        error: toUserFriendlyError(
+          err,
+          'We could not generate recommendations for this audit right now. Please try again in a moment.',
+          'audit'
+        ),
       });
     }
   }
@@ -853,7 +865,11 @@ router.post('/competitors/add', authenticate, async (req: AuthenticatedRequest, 
     return res.status(201).json({ competitor });
   } catch (err) {
     return res.status(400).json({
-      error: err instanceof Error ? err.message : 'Unable to add competitor domain.',
+      error: toUserFriendlyError(
+        err,
+        'We could not add that competitor website right now. Please check the URL and try again.',
+        'website'
+      ),
     });
   }
 });
@@ -924,7 +940,7 @@ router.get('/integrations/google/connect', authenticate, (req: AuthenticatedRequ
   }
   if (!env.googleClientId || !env.googleClientSecret) {
     return res.status(400).json({
-      error: 'Google OAuth client credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are not configured on this server.',
+      error: 'Google account connections are temporarily unavailable. Please try again later or contact support.',
       missingConfig: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
     });
   }
@@ -991,13 +1007,13 @@ router.get(['/integrations/google/callback', '/integrations/google/callback/'], 
         400,
         oauthError === 'access_denied'
           ? 'Google authorization was cancelled.'
-          : `Google authorization returned an error (${oauthError}).`,
+          : 'Google could not connect your account. Please try again.',
         provider
       );
     }
 
     if (!code) {
-      return sendIntError(400, 'Google did not return an authorization code.', provider);
+      return sendIntError(400, 'Google did not complete the connection. Please try again.', provider);
     }
 
     if (!isDbConnected()) {
@@ -1006,7 +1022,7 @@ router.get(['/integrations/google/callback', '/integrations/google/callback/'], 
     if (!isDbConnected()) {
       return sendIntError(
         500,
-        'Database connection is temporarily unavailable. Please try again.',
+        'Our service is temporarily unavailable while reconnecting. Please try again in a moment.',
         provider
       );
     }
@@ -1026,7 +1042,7 @@ router.get(['/integrations/google/callback', '/integrations/google/callback/'], 
     if (!tokenRes.ok) {
       return sendIntError(
         400,
-        'Google rejected the integration token exchange. Confirm /api/integrations/google/callback is added to Google Cloud Authorized Redirect URIs.',
+        'We could not finish connecting your Google account right now. Please try again in a moment.',
         provider
       );
     }
@@ -1039,7 +1055,7 @@ router.get(['/integrations/google/callback', '/integrations/google/callback/'], 
     };
 
     if (!tokens.access_token) {
-      return sendIntError(400, 'Google did not return an access token.', provider);
+      return sendIntError(400, 'We could not finish connecting your Google account. Please try again.', provider);
     }
 
     const encryptedCredentials = encryptSecrets({
@@ -1213,7 +1229,7 @@ router.post('/billing/checkout', authenticate, async (req: AuthenticatedRequest,
   if (!stripe) {
     return res.status(400).json({
       error:
-        'Stripe billing is not configured (STRIPE_SECRET_KEY missing). Add Stripe environment keys to enable live upgrades.',
+        'Online upgrades are temporarily unavailable right now. Please try again later or contact support.',
       missingConfig: [
         'STRIPE_SECRET_KEY',
         'STRIPE_PRICE_PRO_MONTHLY',
@@ -1323,14 +1339,20 @@ router.post('/billing/checkout', authenticate, async (req: AuthenticatedRequest,
     });
 
     if (!session.url) {
-      return res.status(500).json({ error: 'Stripe did not return a checkout URL.' });
+      return res.status(500).json({
+        error: 'We could not open the checkout page right now. Please try again in a moment.',
+      });
     }
 
     return res.json({ checkoutUrl: session.url, sessionId: session.id });
   } catch (err) {
     console.error('[Traffic Pilot Billing] Checkout creation error:', err);
     return res.status(400).json({
-      error: err instanceof Error ? err.message : 'Unable to start Stripe checkout.',
+      error: toUserFriendlyError(
+        err,
+        'We could not open the checkout page right now. Please try again in a moment.',
+        'billing'
+      ),
     });
   }
 });
@@ -1338,24 +1360,28 @@ router.post('/billing/checkout', authenticate, async (req: AuthenticatedRequest,
 router.post('/billing/confirm-session', authenticate, async (req: AuthenticatedRequest, res) => {
   const stripe = getStripeClient();
   if (!stripe) {
-    return res.status(400).json({ error: 'Stripe is not configured.' });
+    return res.status(400).json({
+      error: 'Online billing is temporarily unavailable. Please contact support.',
+    });
   }
 
   const sessionId = sanitizeString(req.body?.sessionId, 160);
   if (!sessionId || !sessionId.startsWith('cs_')) {
-    return res.status(400).json({ error: 'Valid Stripe checkout session ID is required.' });
+    return res.status(400).json({
+      error: 'We could not verify this payment link. Please start your upgrade again from Billing.',
+    });
   }
 
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     const sessionUserId = session.metadata?.userId || session.client_reference_id;
     if (sessionUserId !== req.user!.id) {
-      return res.status(403).json({ error: 'Checkout session does not belong to this account.' });
+      return res.status(403).json({ error: 'This payment session belongs to a different account.' });
     }
 
     if (session.status !== 'complete' && session.payment_status !== 'paid') {
       return res.status(400).json({
-        error: 'Checkout session payment is not completed yet.',
+        error: 'Your payment has not finished yet. Complete checkout first, then click Sync Plan Now.',
         status: session.status,
         paymentStatus: session.payment_status,
       });
@@ -1374,7 +1400,11 @@ router.post('/billing/confirm-session', authenticate, async (req: AuthenticatedR
     return res.json({ confirmed: true, plan, subscription, quota });
   } catch (err) {
     return res.status(400).json({
-      error: err instanceof Error ? err.message : 'Unable to verify Stripe checkout session.',
+      error: toUserFriendlyError(
+        err,
+        'We could not verify your payment yet. If you just paid, please wait a few seconds and click Sync Plan Now.',
+        'billing'
+      ),
     });
   }
 });
@@ -1382,12 +1412,14 @@ router.post('/billing/confirm-session', authenticate, async (req: AuthenticatedR
 router.post('/billing/portal', authenticate, async (req: AuthenticatedRequest, res) => {
   const stripe = getStripeClient();
   if (!stripe) {
-    return res.status(400).json({ error: 'Stripe is not configured.' });
+    return res.status(400).json({
+      error: 'Billing management is temporarily unavailable. Please contact support.',
+    });
   }
 
   try {
     const user = await UserModel.findById(req.user!.id);
-    if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
 
     let customerId = user.stripeCustomerId;
     if (customerId) {
@@ -1402,7 +1434,7 @@ router.post('/billing/portal', authenticate, async (req: AuthenticatedRequest, r
     if (!customerId) {
       return res.status(400).json({
         error:
-          'No active Stripe billing profile exists for this account yet. Upgrade to a paid plan first to create a billing profile.',
+          'You do not have an active billing profile yet. Upgrade to a paid plan first to manage billing.',
       });
     }
 
@@ -1414,10 +1446,11 @@ router.post('/billing/portal', authenticate, async (req: AuthenticatedRequest, r
     return res.json({ portalUrl: portal.url });
   } catch (err) {
     return res.status(400).json({
-      error:
-        err instanceof Error
-          ? err.message
-          : 'Unable to open Stripe billing portal. Ensure Customer Portal is enabled in your Stripe Dashboard.',
+      error: toUserFriendlyError(
+        err,
+        'We could not open your billing portal right now. Please try again later or contact support.',
+        'billing'
+      ),
     });
   }
 });

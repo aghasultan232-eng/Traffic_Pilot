@@ -9,7 +9,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, getErrorMessage } from '../../lib/api';
 import type { Competitor } from '../../types';
 
 interface Props {
@@ -66,7 +66,7 @@ export function TrafficAnalysisPage({ onNavigate }: Props) {
         ga4Connected: false,
         gscData: null,
         ga4Data: null,
-        errors: [err instanceof Error ? err.message : 'Unable to load traffic analytics.'],
+        errors: [getErrorMessage(err, 'Unable to load traffic analytics.')],
       });
     } finally {
       setLoading(false);
@@ -233,8 +233,8 @@ export function TrafficAnalysisPage({ onNavigate }: Props) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {data.gscData.topQueries.map((q) => (
-                      <tr key={q.query}>
+                    {data.gscData.topQueries.map((q, idx) => (
+                      <tr key={`${q.query}-${idx}`}>
                         <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-slate-100">{q.query}</td>
                         <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">{q.clicks}</td>
                         <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
@@ -260,8 +260,8 @@ export function TrafficAnalysisPage({ onNavigate }: Props) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {data.gscData.topPages.map((p) => (
-                      <tr key={p.page}>
+                    {data.gscData.topPages.map((p, idx) => (
+                      <tr key={`${p.page}-${idx}`}>
                         <td className="py-2.5 pr-3 font-mono text-slate-800 dark:text-slate-200 max-w-[240px] truncate">
                           {p.page}
                         </td>
@@ -300,7 +300,7 @@ export function CompetitorsPage({ onNavigate }: Props) {
       setCompetitors(res.competitors);
       setRequiresPaidPlan(Boolean(res.requiresPaidPlan));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load competitors.');
+      setError(getErrorMessage(err, 'Unable to load competitors.'));
     } finally {
       setLoading(false);
     }
@@ -323,7 +323,7 @@ export function CompetitorsPage({ onNavigate }: Props) {
       setCompetitors((prev) => [res.competitor, ...prev]);
       setDomainInput('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to add competitor.');
+      setError(getErrorMessage(err, 'Unable to add competitor.'));
     } finally {
       setAdding(false);
     }

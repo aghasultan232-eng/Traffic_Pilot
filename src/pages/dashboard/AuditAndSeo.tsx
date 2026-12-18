@@ -13,7 +13,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch, extractDomainFromInput } from '../../lib/api';
+import { apiFetch, extractDomainFromInput, getErrorMessage, humanizeErrorMessage } from '../../lib/api';
 import { exportAuditPdf } from '../../lib/pdfExport';
 import type { Audit, AuditFinding, Recommendation, Website } from '../../types';
 
@@ -78,7 +78,7 @@ export function WebsiteAuditPage({ onNavigate }: AuditPageProps) {
         setRecommendations([]);
         void refreshQuota();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not start audit.');
+        setError(getErrorMessage(err, 'Could not start audit. Please try again.'));
         void refreshQuota();
       } finally {
         setStarting(false);
@@ -99,7 +99,7 @@ export function WebsiteAuditPage({ onNavigate }: AuditPageProps) {
       setAudit(res.audit);
       setRecommendations(res.recommendations);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate AI recommendations.');
+      setError(getErrorMessage(err, 'Unable to generate AI recommendations right now.'));
     } finally {
       setGeneratingRecs(false);
     }
@@ -138,7 +138,7 @@ export function WebsiteAuditPage({ onNavigate }: AuditPageProps) {
       });
       setAudit(res.audit);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to cancel audit.');
+      setError(getErrorMessage(err, 'Unable to cancel this audit right now.'));
     }
   }, [audit]);
 
@@ -395,7 +395,11 @@ export function WebsiteAuditPage({ onNavigate }: AuditPageProps) {
       {audit?.auditStatus === 'failed' && (
         <div className="bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 rounded-xl p-6 text-sm text-rose-900 dark:text-rose-200">
           <div className="font-bold">Audit Failed</div>
-          <p className="mt-1">{audit.errorMessage || 'Unable to reach target website.'}</p>
+          <p className="mt-1">
+            {audit.errorMessage
+              ? humanizeErrorMessage(audit.errorMessage)
+              : 'We were unable to finish auditing this website. Please verify it is online and try again.'}
+          </p>
         </div>
       )}
 
@@ -434,8 +438,8 @@ export function WebsiteAuditPage({ onNavigate }: AuditPageProps) {
             audit.aiAnalysisStatus !== 'locked_free_plan' &&
             audit.aiAnalysisStatus !== 'locked_unverified' && (
               <div className="bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 rounded-xl p-4 text-xs text-amber-900 dark:text-amber-200">
-                <strong>AI Synthesis Fallback:</strong> {audit.aiAnalysisStatus} Diagnostic
-                findings and rule-based recommendations from the live crawl are shown below.
+                <strong>Note:</strong> {humanizeErrorMessage(audit.aiAnalysisStatus)} Diagnostic
+                findings and recommendations from the live website scan are shown below.
               </div>
             )
           )}
@@ -803,7 +807,7 @@ export function WebsiteAuditPage({ onNavigate }: AuditPageProps) {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {competitorsList.map((comp, idx) => (
                   <div
-                    key={comp.domain}
+                    key={`${comp.domain}-${idx}`}
                     className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -953,8 +957,8 @@ export function SeoAnalysisPage({ onNavigate }: AuditPageProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {pages.map((p) => (
-                <tr key={p.url} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+              {pages.map((p, idx) => (
+                <tr key={`${p.url}-${idx}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="py-3 pr-4 font-mono text-slate-900 dark:text-slate-100 max-w-[220px] truncate">
                     <a
                       href={p.url}

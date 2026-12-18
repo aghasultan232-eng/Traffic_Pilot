@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { env } from '../config/env.ts';
 import { safeFetchPublicUrl, validatePublicWebsiteUrl } from './ssrf.ts';
+import { toUserFriendlyError } from '../utils/userErrors.ts';
 
 export interface CrawledPageData {
   url: string;
@@ -185,7 +186,7 @@ async function fetchPageSpeed(url: string, strategy: 'mobile' | 'desktop'): Prom
         cls: null,
         inpOrTbtMs: null,
         fcpMs: null,
-        error: `PageSpeed Insights API returned HTTP ${res.status}`,
+        error: 'Live speed test data is temporarily unavailable. Core website checks were still completed.',
       };
     }
 
@@ -226,7 +227,7 @@ async function fetchPageSpeed(url: string, strategy: 'mobile' | 'desktop'): Prom
           ? Math.round(audits['first-contentful-paint'].numericValue)
           : null,
     };
-  } catch (err) {
+  } catch {
     return {
       available: false,
       strategy,
@@ -237,7 +238,7 @@ async function fetchPageSpeed(url: string, strategy: 'mobile' | 'desktop'): Prom
       cls: null,
       inpOrTbtMs: null,
       fcpMs: null,
-      error: err instanceof Error ? err.message : 'PageSpeed Insights timeout',
+      error: 'Live speed test timed out. Core website checks were still completed.',
     };
   }
 }
@@ -304,6 +305,7 @@ export async function crawlRemainingPagesAndChecks(params: {
   }
 
   const visited = new Set<string>([homepage.url]);
+  const crawledUrls = new Set<string>([homepage.url]);
   const queue = homepage.internalLinks.filter((u) => !visited.has(u)).slice(0, Math.max(0, maxPages - 1));
   const pages: CrawledPageData[] = [homepage];
   const brokenLinks: BrokenLinkItem[] = [];
@@ -318,9 +320,20 @@ export async function crawlRemainingPagesAndChecks(params: {
           sourceUrl: homepage.url,
           targetUrl: target,
           statusCode: res.status,
-          reason: `HTTP ${res.status}`,
+          reason:
+            res.status === 404
+              ? 'Page not found (404)'
+              : res.status === 403
+              ? 'Access restricted (403)'
+              : res.status >= 500
+              ? `Website server error (${res.status})`
+              : `Page unavailable (${res.status})`,
         });
-      } else if ((res.headers.get('content-type') || '').includes('text/html') || res.bodyText.includes('<html')) {
+      } else if (
+        !crawledUrls.has(res.finalUrl) &&
+        ((res.headers.get('content-type') || '').includes('text/html') || res.bodyText.includes('<html'))
+      ) {
+        crawledUrls.add(res.finalUrl);
         pages.push(parsePageHtml(res.finalUrl, res.bodyText, res.status, res.ttfbMs, res.headers));
       }
     } catch (err) {
@@ -328,7 +341,7 @@ export async function crawlRemainingPagesAndChecks(params: {
         sourceUrl: homepage.url,
         targetUrl: target,
         statusCode: 0,
-        reason: err instanceof Error ? err.message : 'Request failed',
+        reason: toUserFriendlyError(err, 'Unable to reach page', 'website'),
       });
     }
   }

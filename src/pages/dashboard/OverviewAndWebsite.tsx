@@ -11,7 +11,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch, extractDomainFromInput } from '../../lib/api';
+import { apiFetch, extractDomainFromInput, getErrorMessage } from '../../lib/api';
 import type {
   Audit,
   AuditFinding,
@@ -86,7 +86,7 @@ export function DashboardOverview({ onNavigate }: OverviewProps) {
       } catch (err) {
         if (!active) return;
         setLoadError(
-          err instanceof Error ? err.message : 'Unable to load dashboard overview.'
+          getErrorMessage(err, 'Unable to load dashboard overview. Please try again.')
         );
       } finally {
         if (active) setLoading(false);
@@ -408,7 +408,7 @@ export function MyWebsitePage({ onNavigate }: OverviewProps) {
       }
       void refreshQuota();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load active website.');
+      setError(getErrorMessage(err, 'Unable to load active website.'));
     } finally {
       setLoading(false);
     }
@@ -445,7 +445,7 @@ export function MyWebsitePage({ onNavigate }: OverviewProps) {
       setMessage(`Active website set to ${res.website.domain}.`);
       await loadWebsite();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to connect website.');
+      setError(getErrorMessage(err, 'Unable to connect website.'));
       void refreshQuota();
     } finally {
       setSaving(false);

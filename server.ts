@@ -39,6 +39,30 @@ async function startServer() {
   app.use('/api/auth', authRoutes);
   app.use('/api', apiRoutes);
 
+  // User-friendly JSON error handler for malformed payloads or unexpected server exceptions
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (!req.path.startsWith('/api')) {
+        return next(err);
+      }
+      console.error('[Traffic Pilot Server] Unhandled API error:', err);
+      const isJsonSyntax =
+        err instanceof SyntaxError &&
+        typeof (err as { status?: number }).status === 'number' &&
+        (err as { status?: number }).status === 400;
+      return res.status(isJsonSyntax ? 400 : 500).json({
+        error: isJsonSyntax
+          ? 'We could not process that request. Please refresh the page and try again.'
+          : 'Something went wrong on our end. Please try again in a moment.',
+      });
+    }
+  );
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

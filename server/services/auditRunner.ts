@@ -21,6 +21,7 @@ import {
   generateAuditAiRecommendations,
 } from './gemini.ts';
 import { calculateExplainableScore, type ComputedFinding } from './scoring.ts';
+import { toUserFriendlyError } from '../utils/userErrors.ts';
 
 const globalAuditState = globalThis as typeof globalThis & {
   __tpActiveAuditJobs?: Set<string>;
@@ -388,7 +389,7 @@ export async function runAuditJob(params: {
       competitorList = compRes.competitors.slice(0, 10);
       const competitorDetail = compRes.available
         ? `Identified ${competitorList.length} relevant competitors`
-        : compRes.reason || 'Competitor lookup unavailable';
+        : toUserFriendlyError(compRes.reason, 'Competitor lookup is temporarily unavailable.', 'audit');
       await updateStep(auditId, 8, 'completed', competitorDetail);
     } else {
       await updateStep(
@@ -570,7 +571,11 @@ export async function runAuditJob(params: {
           aiAnalysisStatus: isPaidPlan
             ? aiResult.available
               ? 'completed'
-              : aiResult.reason || 'unavailable'
+              : toUserFriendlyError(
+                  aiResult.reason,
+                  'AI recommendations are temporarily unavailable.',
+                  'audit'
+                )
             : 'locked_free_plan',
           auditStatus: 'completed',
         },
@@ -609,14 +614,22 @@ export async function runAuditJob(params: {
 
     await updateStep(auditId, 10, 'completed', 'Audit report ready');
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Website audit failed';
-    console.error('[Traffic Pilot Audit Runner] Failed:', message);
+    const rawMessage = err instanceof Error ? err.message : 'Website audit failed';
+    console.error('[Traffic Pilot Audit Runner] Failed:', rawMessage);
+    const friendlyMessage =
+      err instanceof AuditCancelledError
+        ? 'This website audit was cancelled.'
+        : toUserFriendlyError(
+            err,
+            'We were unable to finish auditing this website. Please verify the site is online and try again.',
+            'audit'
+          );
     await AuditModel.updateOne(
       { _id: auditId },
       {
         $set: {
           auditStatus: 'failed',
-          errorMessage: message,
+          errorMessage: friendlyMessage,
         },
       }
     );
@@ -625,7 +638,7 @@ export async function runAuditJob(params: {
       action: err instanceof AuditCancelledError ? 'audit_cancelled' : 'audit_failed',
       category: 'audit',
       title: err instanceof AuditCancelledError ? `Audit cancelled for ${targetUrl}` : `Audit failed for ${targetUrl}`,
-      details: message,
+      details: friendlyMessage,
       severity: 'error',
     });
   } finally {
@@ -784,7 +797,13 @@ export async function generateRecommendationsForVerifiedAudit(params: {
       $set: {
         recommendationsCount: inserted.length,
         competitorData: competitorList,
-        aiAnalysisStatus: aiResult.available ? 'completed' : aiResult.reason || 'unavailable',
+        aiAnalysisStatus: aiResult.available
+          ? 'completed'
+          : toUserFriendlyError(
+              aiResult.reason,
+              'AI recommendations are temporarily unavailable.',
+              'audit'
+            ),
         'organicOpportunities.keywordOpportunities': aiResult.keywordOpportunities,
       },
     },

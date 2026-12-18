@@ -70,7 +70,7 @@ export async function validatePublicWebsiteUrl(rawUrl: string): Promise<Validate
   }
 
   if (parsed.username || parsed.password) {
-    throw new Error('URLs containing embedded credentials are not allowed.');
+    throw new Error('Please enter a standard website link without a username or password.');
   }
 
   const hostname = parsed.hostname.toLowerCase();
@@ -82,12 +82,12 @@ export async function validatePublicWebsiteUrl(rawUrl: string): Promise<Validate
     hostname.endsWith('.localhost') ||
     !hostname.includes('.')
   ) {
-    throw new Error('Please enter a valid publicly accessible domain name.');
+    throw new Error('Please enter a valid public website address (example: https://yourbusiness.com).');
   }
 
   if (net.isIP(hostname)) {
     if (isPrivateIp(hostname)) {
-      throw new Error('Private, loopback, or internal IP addresses are not permitted.');
+      throw new Error('Private or local network addresses cannot be audited. Please enter a public website URL.');
     }
     return {
       url: parsed,
@@ -101,16 +101,16 @@ export async function validatePublicWebsiteUrl(rawUrl: string): Promise<Validate
   try {
     records = await dns.lookup(hostname, { all: true });
   } catch {
-    throw new Error(`Could not resolve DNS for domain "${hostname}". Please verify the domain exists.`);
+    throw new Error(`We couldn't find "${hostname}" online. Please check the spelling and make sure the website is live.`);
   }
 
   if (!records.length) {
-    throw new Error(`No DNS records found for "${hostname}".`);
+    throw new Error(`We couldn't find "${hostname}" online. Please verify the website address and try again.`);
   }
 
   for (const rec of records) {
     if (isPrivateIp(rec.address)) {
-      throw new Error('Target domain resolves to a private or restricted network address.');
+      throw new Error('That website address cannot be audited. Please enter a public website URL.');
     }
   }
 

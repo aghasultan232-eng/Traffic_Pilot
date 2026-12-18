@@ -104,7 +104,7 @@ export async function generateAuditAiRecommendations(evidence: CrawlEvidenceInpu
   if (!ai) {
     return {
       available: false,
-      reason: 'GEMINI_API_KEY is not configured. Rule-based crawl diagnostics are shown without AI synthesis.',
+      reason: 'AI recommendations are temporarily unavailable; diagnostic crawl recommendations are shown below.',
       keywordOpportunities: [],
       recommendations: [],
     };
@@ -194,7 +194,7 @@ export async function generateAuditAiRecommendations(evidence: CrawlEvidenceInpu
     console.warn('[Traffic Pilot Gemini] Recommendation synthesis fallback:', reason);
     return {
       available: false,
-      reason,
+      reason: 'AI recommendations are temporarily unavailable; diagnostic crawl recommendations are shown below.',
       keywordOpportunities: [],
       recommendations: [],
     };
@@ -226,7 +226,7 @@ export async function discoverCompetitorsWithSearchGrounding(params: {
   if (!ai) {
     return {
       available: false,
-      reason: 'GEMINI_API_KEY is not configured for search-grounded competitor discovery.',
+      reason: 'Competitor analysis is temporarily unavailable.',
       competitors: [],
     };
   }
@@ -333,6 +333,10 @@ export async function discoverCompetitorsWithSearchGrounding(params: {
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'Competitor discovery failed';
     console.warn('[Traffic Pilot Gemini] Competitor discovery fallback:', reason);
-    return { available: false, reason, competitors: [] };
+    return {
+      available: false,
+      reason: 'Competitor analysis is temporarily unavailable right now.',
+      competitors: [],
+    };
   }
 }

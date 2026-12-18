@@ -100,6 +100,9 @@ export const env = {
     if (this.smtpHost.toLowerCase().includes('resend.com')) {
       return 'Traffic Pilot <onboarding@resend.dev>';
     }
+    if (this.smtpHost.toLowerCase().includes('gmail') && this.smtpUser.includes('@')) {
+      return `Traffic Pilot <${this.smtpUser}>`;
+    }
     return 'Traffic Pilot <no-reply@trafficpilot.io>';
   },
   get contactRecipientEmail(): string {

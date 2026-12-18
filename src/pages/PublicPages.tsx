@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   BarChart3,
@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
-import { apiFetch, extractDomainFromInput } from '../lib/api';
+import { apiFetch, extractDomainFromInput, getErrorMessage } from '../lib/api';
 import type { PlanDefinition } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { EASE_OUT_EXPO, RevealSection, StaggerCard, StaggerGrid } from '../components/MotionPrimitives';
@@ -444,6 +444,15 @@ export function ContactPage() {
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!successMsg && !error) return;
+    const timer = window.setTimeout(() => {
+      setSuccessMsg(null);
+      setError(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [successMsg, error]);
+
   const nameValid = name.trim().length >= 2;
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const subjectValid = subject.trim().length >= 3;
@@ -500,7 +509,7 @@ export function ContactPage() {
       setContactTrap('');
       formLoadedAtRef.current = Date.now();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send inquiry.');
+      setError(getErrorMessage(err, 'Unable to send inquiry right now. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -537,27 +546,41 @@ export function ContactPage() {
             />
           </div>
 
-          {error && (
-            <div className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-sm text-rose-700 dark:text-rose-200">
-              {error}
-            </div>
-          )}
-          {successMsg && (
-            <div
-              className={`p-3.5 rounded-lg border text-sm space-y-1 ${
-                successMsg.emailSent
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200'
-              }`}
-            >
-              <p>{successMsg.text}</p>
-              {successMsg.submittedAt && (
-                <p className="text-xs opacity-80">
-                  Recorded on {new Date(successMsg.submittedAt).toLocaleString()}
-                </p>
-              )}
-            </div>
-          )}
+          <AnimatePresence>
+            {error && (
+              <motion.div
+                key="contact-error"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-sm text-rose-700 dark:text-rose-200"
+              >
+                {error}
+              </motion.div>
+            )}
+            {successMsg && (
+              <motion.div
+                key="contact-success"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className={`p-3.5 rounded-lg border text-sm space-y-1 ${
+                  successMsg.emailSent
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                <p>{successMsg.text}</p>
+                {successMsg.submittedAt && (
+                  <p className="text-xs opacity-80">
+                    Recorded on {new Date(successMsg.submittedAt).toLocaleString()}
+                  </p>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

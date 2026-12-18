@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   ExternalLink,
   Loader2,
   Moon,
+  Pencil,
   Plug,
   RefreshCw,
   ShieldAlert,
@@ -14,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, getErrorMessage, humanizeErrorMessage } from '../../lib/api';
 import { exportAuditPdf } from '../../lib/pdfExport';
 import type {
   Audit,
@@ -227,7 +229,7 @@ export function IntegrationsPage() {
       setIntegrations(res.integrations);
       setGoogleOAuthConfigured(res.googleOAuthConfigured);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Unable to load integration status.');
+      setErr(getErrorMessage(e, 'Unable to load integration status.'));
     } finally {
       setLoading(false);
     }
@@ -256,7 +258,11 @@ export function IntegrationsPage() {
         stopPolling();
         popupRef.current = null;
         setConnectingProvider(null);
-        setErr(data.error || 'Google integration authorization failed.');
+        setErr(
+          data.error
+            ? humanizeErrorMessage(data.error)
+            : 'We could not connect your Google account. Please try again.'
+        );
       }
     };
 
@@ -314,7 +320,7 @@ export function IntegrationsPage() {
       if (!popup.closed) popup.close();
       popupRef.current = null;
       setConnectingProvider(null);
-      setErr(e instanceof Error ? e.message : 'Unable to initiate Google OAuth.');
+      setErr(getErrorMessage(e, 'Unable to start Google sign-in. Please try again.'));
     }
   };
 
@@ -412,12 +418,30 @@ export function SettingsPage() {
   const { user, refreshUser } = useAuth();
   const { theme, setTheme } = useTheme();
   const [name, setName] = useState(user?.name || '');
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [adminBootstrap, setAdminBootstrap] = useState<{
     hasAdmin: boolean;
     adminEmailConfigured: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    if (!isEditingName && user?.name !== undefined) {
+      setName(user.name);
+    }
+  }, [user?.name, isEditingName]);
+
+  useEffect(() => {
+    if (!msg && !err) return;
+    const timer = window.setTimeout(() => {
+      setMsg(null);
+      setErr(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [msg, err]);
 
   useEffect(() => {
     apiFetch<{ hasAdmin: boolean; adminEmailConfigured: boolean }>(
@@ -427,28 +451,45 @@ export function SettingsPage() {
       .catch(() => null);
   }, []);
 
+  const handleEnableNameEdit = () => {
+    setIsEditingName(true);
+    window.setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 0);
+  };
+
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isEditingName || saving) return;
     setMsg(null);
     setErr(null);
+    setSaving(true);
     try {
       await apiFetch('/api/account/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name: name.trim() }),
       });
       await refreshUser();
-      setMsg('Account profile updated.');
+      setIsEditingName(false);
+      setMsg('Changes saved successfully.');
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Update failed.');
+      setErr(getErrorMessage(e, 'Could not update your profile. Please try again.'));
+    } finally {
+      setSaving(false);
     }
   };
 
   const resendVerify = async () => {
     setMsg(null);
-    const res = await apiFetch<{ message: string }>('/api/auth/resend-verification', {
-      method: 'POST',
-    });
-    setMsg(res.message);
+    setErr(null);
+    try {
+      const res = await apiFetch<{ message: string }>('/api/auth/resend-verification', {
+        method: 'POST',
+      });
+      setMsg(res.message);
+    } catch (e) {
+      setErr(getErrorMessage(e, 'Could not send verification email right now.'));
+    }
   };
 
   const claimAdmin = async () => {
@@ -460,34 +501,74 @@ export function SettingsPage() {
       setMsg('Initial Administrator role claimed.');
       setAdminBootstrap({ hasAdmin: true, adminEmailConfigured: Boolean(adminBootstrap?.adminEmailConfigured) });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Cannot claim admin role.');
+      setErr(getErrorMessage(e, 'Unable to update your account role.'));
     }
   };
+
+  const canSave = isEditingName && !saving && name.trim().length >= 2;
 
   return (
     <div className="space-y-6 max-w-2xl">
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
         <h1 className="font-display text-xl font-bold text-slate-950 dark:text-white">Account Settings</h1>
-        {msg && (
-          <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200">
-            {msg}
-          </div>
-        )}
-        {err && (
-          <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200">
-            {err}
-          </div>
-        )}
+        <AnimatePresence>
+          {msg && (
+            <motion.div
+              key="settings-success"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2 }}
+              className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200"
+            >
+              {msg}
+            </motion.div>
+          )}
+          {err && (
+            <motion.div
+              key="settings-error"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2 }}
+              className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200"
+            >
+              {err}
+            </motion.div>
+          )}
+        </AnimatePresence>
         <form onSubmit={saveProfile} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm"
-            />
+            <div className="relative">
+              <input
+                ref={nameInputRef}
+                type="text"
+                required
+                minLength={2}
+                readOnly={!isEditingName}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={`w-full pl-3.5 pr-10 py-2 rounded-lg border text-sm transition-colors focus:outline-none ${
+                  isEditingName
+                    ? 'border-blue-500 dark:border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 cursor-default'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={handleEnableNameEdit}
+                aria-label="Edit full name"
+                title={isEditingName ? 'Editing name' : 'Click to edit name'}
+                className={`absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md transition-colors cursor-pointer ${
+                  isEditingName
+                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email</label>
@@ -514,9 +595,10 @@ export function SettingsPage() {
           </div>
           <button
             type="submit"
-            className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
+            disabled={!canSave}
+            className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
           >
-            Save Changes
+            {saving ? 'Saving...' : 'Save Changes'}
           </button>
         </form>
       </div>
@@ -677,7 +759,7 @@ export function BillingPage() {
       setPlans(p.plans);
       void prepareCheckoutLinks(s.subscription?.plan || 'free', s.stripeConfigured);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load billing plans and subscription.');
+      setError(getErrorMessage(e, 'Unable to load billing plans and subscription.'));
     } finally {
       setLoading(false);
     }
@@ -706,9 +788,10 @@ export function BillingPage() {
       } catch (e) {
         if (!silent) {
           setError(
-            e instanceof Error
-              ? e.message
-              : 'Unable to confirm Stripe payment yet. Complete checkout in the Stripe tab, then click Sync Plan.'
+            getErrorMessage(
+              e,
+              'Unable to confirm your payment yet. Please finish checkout, then click Sync Plan.'
+            )
           );
         }
       } finally {
@@ -788,7 +871,7 @@ export function BillingPage() {
         });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to start Stripe checkout.');
+      setError(getErrorMessage(e, 'Unable to open checkout right now. Please try again.'));
     } finally {
       setBusyPlan(null);
     }
@@ -812,7 +895,7 @@ export function BillingPage() {
       }
       setFallbackPortalLink(res.portalUrl);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to open Stripe portal.');
+      setError(getErrorMessage(e, 'Unable to open billing management right now.'));
     } finally {
       setBusyPlan(null);
     }
@@ -890,8 +973,8 @@ export function BillingPage() {
         <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Stripe keys (<code className="font-mono">STRIPE_SECRET_KEY</code>) are not yet
-            configured on the server. Upgrades require live Stripe confirmation.
+            Online billing upgrades are temporarily unavailable right now. Please check back soon or
+            contact support for help upgrading your plan.
           </span>
         </div>
       )}
@@ -1080,40 +1163,59 @@ export function SupportPage() {
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 max-w-4xl">
       <h1 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-        Help, Support &amp; Production Setup Guide
+        Help &amp; Support
       </h1>
       <div className="space-y-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
         <div>
-          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">1. MongoDB Atlas Setup</h2>
+          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">
+            1. Running a Website Audit
+          </h2>
           <p className="mt-1">
-            Create a MongoDB Atlas cluster, allow your server IP or VPC peering, and set{' '}
-            <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 rounded">MONGODB_URI</code> in your server
-            environment. Mongoose automatically initializes indexes across all 10+ collections
-            (<code className="font-mono">users</code>, <code className="font-mono">websites</code>,{' '}
-            <code className="font-mono">audits</code>, <code className="font-mono">audit_findings</code>,{' '}
-            <code className="font-mono">recommendations</code>,{' '}
-            <code className="font-mono">competitors</code>,{' '}
-            <code className="font-mono">optimization_jobs</code>,{' '}
-            <code className="font-mono">integrations</code>,{' '}
-            <code className="font-mono">subscriptions</code>,{' '}
-            <code className="font-mono">activity_logs</code>).
+            Open <strong>Website Audit</strong> in the sidebar, enter any public website URL, and
+            Traffic Pilot will run a read-only crawl covering SEO structure, technical health, page
+            speed, content quality, and mobile readiness without modifying your site.
           </p>
         </div>
         <div>
-          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">2. Key REST API Endpoints</h2>
-          <p className="mt-1 font-mono">
-            POST /api/auth/register · POST /api/auth/login · GET /api/auth/google · GET
-            /api/auth/apple · POST /api/websites/connect · POST /api/audits/start · POST
-            /api/billing/webhook
+          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">
+            2. Connecting Google Search Console &amp; Google Analytics 4
+          </h2>
+          <p className="mt-1">
+            Visit <strong>Integrations</strong> to grant read-only access to your Google Search
+            Console or Google Analytics 4 account so your Traffic Analysis dashboard displays verified
+            clicks, impressions, top queries, and organic sessions.
           </p>
         </div>
         <div>
-          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">3. Deployment Command</h2>
+          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">
+            3. Need Personal Assistance?
+          </h2>
           <p className="mt-1">
-            Run <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 rounded">npm run build</code> to
-            bundle the React client into <code className="font-mono">dist/</code>, then start the
-            server in production with <code className="font-mono">NODE_ENV=production tsx server.ts</code>{' '}
-            (or <code className="font-mono">npm start</code>).
+            If you run into an issue with an audit, billing, or your account, visit the{' '}
+            <a href="/contact" className="font-semibold text-blue-600 dark:text-blue-400 underline">
+              Contact Support
+            </a>{' '}
+            page to send a direct message to our team.
+          </p>
+        </div>
+        <div>
+          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">
+            4. AI Recommendations &amp; Competitor Analysis
+          </h2>
+          <p className="mt-1">
+            On <strong>Pro</strong> and <strong>Business</strong> plans, each audit includes up to
+            10 discovered competitors and prioritized AI recommendations with copy-ready fixes and
+            step-by-step guidance under <strong>Recommendations</strong>.
+          </p>
+        </div>
+        <div>
+          <h2 className="font-semibold text-sm text-slate-950 dark:text-white">
+            5. Audit History, PDF Exports &amp; Billing Management
+          </h2>
+          <p className="mt-1">
+            Compare previous scans anytime in <strong>Audit History</strong>, export shareable PDF
+            reports on paid plans, and upgrade, sync, or manage your subscription directly from{' '}
+            <strong>Billing &amp; Plan</strong>.
           </p>
         </div>
       </div>
@@ -1144,7 +1246,7 @@ export function AdminPanelPage() {
       const res = await apiFetch<typeof data>('/api/admin/overview');
       setData(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Admin access denied.');
+      setError(getErrorMessage(e, 'You do not have permission to view this page.'));
     }
   };
 

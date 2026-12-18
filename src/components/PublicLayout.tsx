@@ -18,6 +18,7 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navLinks = [
+    { label: 'Home', path: '/' },
     { label: 'Features', path: '/features' },
     { label: 'How It Works', path: '/how-it-works' },
     { label: 'Pricing', path: '/pricing' },
@@ -25,9 +26,19 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
     { label: 'Contact', path: '/contact' },
   ];
 
+  const isNavActive = (itemPath: string) => {
+    if (itemPath === '/') {
+      return currentPath === '/' || currentPath === '' || currentPath === '/home' || currentPath === '/index.html';
+    }
+    return currentPath === itemPath;
+  };
+
   const handleNav = (e: React.MouseEvent, path: string) => {
     e.preventDefault();
     setMobileOpen(false);
+    if (path === '/' && isNavActive('/')) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     onNavigate(path);
   };
 
@@ -46,14 +57,15 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
             <BrandLogo size="md" tone="auto" />
           </a>
 
-          {/* Zone 2: 5 concise single-line text nav links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
+          {/* Zone 2: Single-line navigation links starting with Home */}
+          <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
             {navLinks.map((item) => {
-              const active = currentPath === item.path;
+              const active = isNavActive(item.path);
               return (
                 <a
                   key={item.path}
                   href={item.path}
+                  aria-current={active ? 'page' : undefined}
                   onClick={(e) => handleNav(e, item.path)}
                   className={`relative py-1 whitespace-nowrap shrink-0 transition-colors hover:text-slate-950 dark:hover:text-white ${
                     active ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''
@@ -110,20 +122,24 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
               transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
               className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-6 py-4 space-y-2"
             >
-              {navLinks.map((item) => (
-                <a
-                  key={item.path}
-                  href={item.path}
-                  onClick={(e) => handleNav(e, item.path)}
-                  className={`block py-2.5 text-sm font-medium transition-colors ${
-                    currentPath === item.path
-                      ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                      : 'text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400'
-                  }`}
-                >
-                  {item.label}
-                </a>
-              ))}
+              {navLinks.map((item) => {
+                const active = isNavActive(item.path);
+                return (
+                  <a
+                    key={item.path}
+                    href={item.path}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={(e) => handleNav(e, item.path)}
+                    className={`block py-2.5 text-sm font-medium transition-colors ${
+                      active
+                        ? 'text-blue-600 dark:text-blue-400 font-semibold'
+                        : 'text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400'
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                );
+              })}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex gap-3">
                 <button
                   type="button"
@@ -183,6 +199,11 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
           <div>
             <h3 className="text-sm font-semibold text-white mb-3">Platform</h3>
             <ul className="space-y-2 text-sm text-slate-400">
+              <li>
+                <a href="/" onClick={(e) => handleNav(e, '/')} className="hover:text-white">
+                  Home
+                </a>
+              </li>
               <li>
                 <a href="/features" onClick={(e) => handleNav(e, '/features')} className="hover:text-white">
                   Features

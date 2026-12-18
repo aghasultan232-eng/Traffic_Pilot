@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ApiError, apiFetch } from '../lib/api';
+import { ApiError, apiFetch, getErrorMessage } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 
 interface AuthPagesProps {
@@ -26,6 +26,7 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotStatus, setForgotStatus] = useState<string | null>(null);
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [duplicateEmailHit, setDuplicateEmailHit] = useState(false);
@@ -33,6 +34,8 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
   const [verifyStatus, setVerifyStatus] = useState<string | null>(null);
 
   const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
 
   const stopOAuthPolling = useCallback(() => {
@@ -85,12 +88,20 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const oauthErr = params.get('oauth_error');
-    if (oauthErr === 'google_not_configured') {
-      setError(
-        'Google OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing).'
-      );
+    if (oauthErr === 'google_not_configured' || oauthErr === 'apple_not_configured') {
+      setError('Social sign-in is temporarily unavailable. Please sign in with your email and password.');
+    } else if (oauthErr === 'access_denied') {
+      setError('Sign-in was cancelled. Please try again whenever you are ready.');
+    } else if (oauthErr === 'database_unavailable') {
+      setError('Our service is temporarily unavailable while reconnecting. Please try again in a moment.');
     } else if (oauthErr) {
-      setError(`Sign-in could not be completed (${oauthErr.replace(/_/g, ' ')}).`);
+      setError('Sign-in could not be completed. Please try again.');
+    }
+
+    if (mode === 'login' && params.get('forgot') === '1') {
+      setShowForgotPassword(true);
+      setForgotStatus(null);
+      setError(null);
     }
 
     if (mode === 'verify-email') {
@@ -102,7 +113,7 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
           body: JSON.stringify({ token, email: emailParam }),
         })
           .then((res) => setVerifyStatus(res.message))
-          .catch((err) => setError(err instanceof Error ? err.message : 'Verification failed.'));
+          .catch((err) => setError(getErrorMessage(err, 'Verification failed. Please request a new link.')));
       }
     }
   }, [mode]);
@@ -158,7 +169,7 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
       if (!popup.closed) popup.close();
       oauthPopupRef.current = null;
       setGoogleLoading(false);
-      setError(err instanceof Error ? err.message : 'Unable to start Google Sign-In.');
+      setError(getErrorMessage(err, 'Unable to start Google Sign-In.'));
     }
   };
 
@@ -170,7 +181,7 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
       await login({ email, password, rememberMe });
       onNavigate(pendingAuditUrl ? '/dashboard/audit' : '/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed.');
+      setError(getErrorMessage(err, 'Login failed. Please check your email and password.'));
     } finally {
       setSubmitting(false);
     }
@@ -188,7 +199,7 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
       if (err instanceof ApiError && err.code === 'EMAIL_EXISTS') {
         setDuplicateEmailHit(true);
       }
-      setError(err instanceof Error ? err.message : 'Registration failed.');
+      setError(getErrorMessage(err, 'Unable to create your account. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -198,31 +209,51 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
     e.preventDefault();
     setForgotStatus(null);
     setError(null);
+    setForgotSubmitting(true);
     try {
       const res = await apiFetch<{ message: string }>('/api/auth/forgot-password', {
         method: 'POST',
-        body: JSON.stringify({ email: forgotEmail }),
+        body: JSON.stringify({ email: forgotEmail.trim() }),
       });
       setForgotStatus(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not initiate password reset.');
+      setError(getErrorMessage(err, 'Could not start password reset. Please try again.'));
+    } finally {
+      setForgotSubmitting(false);
     }
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (resetNewPassword.length < 8) {
+      setError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setError('Passwords do not match. Please enter the same password in both fields.');
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const token = params.get('token') || '';
     const emailParam = params.get('email') || '';
+    if (!token || !emailParam) {
+      setError('This password reset link is incomplete or invalid. Please request a new link.');
+      return;
+    }
+    setResetSubmitting(true);
     try {
       const res = await apiFetch<{ message: string }>('/api/auth/reset-password', {
         method: 'POST',
         body: JSON.stringify({ email: emailParam, token, password: resetNewPassword }),
       });
       setResetSuccess(res.message);
+      setEmail(emailParam);
+      setPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reset failed.');
+      setError(getErrorMessage(err, 'Unable to reset your password. Please request a new link.'));
+    } finally {
+      setResetSubmitting(false);
     }
   };
 
@@ -238,37 +269,26 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
           <div className="mb-6 p-3.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-2">
-              {health.config.mongodbConfigured ? (
-                <>
-                  <div>
-                    <strong>MongoDB Atlas Connection Blocked:</strong>{' '}
-                    {health.databaseError ||
-                      'In MongoDB Atlas -> Network Access, add 0.0.0.0/0 to allow Cloud Run connections.'}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={retryingDb}
-                    onClick={async () => {
-                      setRetryingDb(true);
-                      try {
-                        await apiFetch('/api/health?retry=1');
-                        await refreshHealth();
-                      } finally {
-                        setRetryingDb(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 bg-amber-900 dark:bg-amber-700 text-white font-semibold rounded cursor-pointer disabled:opacity-60"
-                  >
-                    {retryingDb ? 'Testing Connection...' : 'Retry Database Connection'}
-                  </button>
-                </>
-              ) : (
-                <div>
-                  <strong>Database configuration required:</strong> Set{' '}
-                  <code className="font-mono">MONGODB_URI</code> in your server environment
-                  variables to enable account registration and audit persistence.
-                </div>
-              )}
+              <div>
+                <strong>Service Temporarily Unavailable:</strong> We are having trouble connecting
+                right now. Please wait a moment and try again.
+              </div>
+              <button
+                type="button"
+                disabled={retryingDb}
+                onClick={async () => {
+                  setRetryingDb(true);
+                  try {
+                    await apiFetch('/api/health?retry=1');
+                    await refreshHealth();
+                  } finally {
+                    setRetryingDb(false);
+                  }
+                }}
+                className="px-2.5 py-1 bg-amber-900 dark:bg-amber-700 text-white font-semibold rounded cursor-pointer disabled:opacity-60"
+              >
+                {retryingDb ? 'Checking...' : 'Try Again'}
+              </button>
             </div>
           </div>
         )}
@@ -320,7 +340,11 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigate('/login')}
+                  onClick={() => {
+                    setShowForgotPassword(false);
+                    setError(null);
+                    onNavigate('/login');
+                  }}
                   className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg cursor-pointer"
                 >
                   Go to Log In
@@ -346,11 +370,36 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
                     className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
                   />
                 </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={resetConfirmPassword}
+                    onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg cursor-pointer"
+                  disabled={resetSubmitting}
+                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold rounded-lg cursor-pointer"
                 >
-                  Update Password
+                  {resetSubmitting ? 'Updating Password...' : 'Update Password'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setShowForgotPassword(true);
+                    onNavigate('/login?forgot=1');
+                  }}
+                  className="w-full py-2 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Need a new reset link? Request another one
                 </button>
               </form>
             )}
@@ -447,6 +496,7 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
                     onClick={() => {
                       setShowForgotPassword(true);
                       setForgotEmail(email);
+                      setForgotStatus(null);
                       setError(null);
                     }}
                     className="font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer"
@@ -601,10 +651,15 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
           <div className="space-y-4">
             <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">Reset Password</h1>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Enter your account email and we&apos;ll send a reset link if SMTP is configured.
+              Enter your account email address and we&apos;ll send a password reset link to your inbox.
             </p>
+            {error && (
+              <div className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-sm text-rose-800 dark:text-rose-200">
+                {error}
+              </div>
+            )}
             {forgotStatus && (
-              <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-sm text-blue-900 dark:text-blue-100">
+              <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-sm text-emerald-900 dark:text-emerald-100">
                 {forgotStatus}
               </div>
             )}
@@ -614,19 +669,27 @@ export function AuthPages({ mode, onNavigate }: AuthPagesProps) {
                 required
                 value={forgotEmail}
                 onChange={(e) => setForgotEmail(e.target.value)}
-                placeholder="you@company.com"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-sm"
+                placeholder="you@gmail.com"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
               />
               <div className="flex gap-3">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg cursor-pointer"
+                  disabled={forgotSubmitting}
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold rounded-lg cursor-pointer"
                 >
-                  Send Reset Link
+                  {forgotSubmitting
+                    ? 'Sending Reset Link...'
+                    : forgotStatus
+                    ? 'Resend Reset Link'
+                    : 'Send Reset Link'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowForgotPassword(false)}
+                  onClick={() => {
+                    setShowForgotPassword(false);
+                    setError(null);
+                  }}
                   className="px-4 py-2.5 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium rounded-lg cursor-pointer"
                 >
                   Back

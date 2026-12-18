@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, getErrorMessage } from '../../lib/api';
 import type { Audit, Recommendation, Website } from '../../types';
 
 interface Props {
@@ -72,7 +72,7 @@ export function RecommendationsPage({ onNavigate }: Props) {
       setRecommendations(res.recommendations);
     } catch (err) {
       setGenerateError(
-        err instanceof Error ? err.message : 'Unable to generate AI recommendations.'
+        getErrorMessage(err, 'Unable to generate AI recommendations right now.')
       );
     } finally {
       setGenerating(false);
@@ -92,7 +92,7 @@ export function RecommendationsPage({ onNavigate }: Props) {
         setSelectedDetails(res.recommendation);
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to update recommendation status.');
+      setActionError(getErrorMessage(err, 'Unable to update recommendation status.'));
     } finally {
       setUpdatingId(null);
     }

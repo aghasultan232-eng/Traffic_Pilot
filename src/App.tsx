@@ -27,12 +27,23 @@ import {
   SupportPage,
 } from './pages/dashboard/HistoryIntegrationsBillingAdmin';
 
+function normalizeAppPath(rawPath: string): string {
+  const trimmed = (rawPath || '/').trim();
+  if (!trimmed || trimmed === '/' || trimmed === '/home' || trimmed === '/index.html') {
+    return '/';
+  }
+  if (trimmed.length > 1 && trimmed.endsWith('/') && !trimmed.startsWith('/dashboard')) {
+    return trimmed.slice(0, -1);
+  }
+  return trimmed;
+}
+
 function RouterContent() {
   const { user, loading } = useAuth();
-  const [path, setPath] = useState<string>(() => window.location.pathname || '/');
+  const [path, setPath] = useState<string>(() => normalizeAppPath(window.location.pathname));
 
   const navigate = useCallback((nextPath: string) => {
-    const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
+    const clean = normalizeAppPath(nextPath.startsWith('/') ? nextPath : `/${nextPath}`);
     if (window.location.pathname !== clean) {
       window.history.pushState({}, '', clean);
     }
@@ -41,7 +52,7 @@ function RouterContent() {
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setPath(window.location.pathname || '/');
+    const onPopState = () => setPath(normalizeAppPath(window.location.pathname));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -103,9 +114,11 @@ function RouterContent() {
     );
   }
 
-  // Public Pages (no authentication required)
+  // Public Pages (no authentication required; Home '/' is the default first page)
+  let resolvedPublicPath = path;
   let publicContent: React.ReactNode;
   if (path === '/' || path === '') {
+    resolvedPublicPath = '/';
     publicContent = <PublicHome onNavigate={navigate} />;
   } else if (path === '/features') {
     publicContent = <FeaturesPage onNavigate={navigate} />;
@@ -130,11 +143,12 @@ function RouterContent() {
   } else if (path === '/reset-password') {
     publicContent = <AuthPages mode="reset-password" onNavigate={navigate} />;
   } else {
+    resolvedPublicPath = '/';
     publicContent = <PublicHome onNavigate={navigate} />;
   }
 
   return (
-    <PublicLayout currentPath={path} onNavigate={navigate}>
+    <PublicLayout currentPath={resolvedPublicPath} onNavigate={navigate}>
       {publicContent}
     </PublicLayout>
   );

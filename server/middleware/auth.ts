@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { ensureDatabaseConnected, getDbError, isDbConnected } from '../config/db.ts';
+import { ensureDatabaseConnected, isDbConnected } from '../config/db.ts';
 import { env } from '../config/env.ts';
 import { SessionModel, UserModel } from '../models/index.ts';
 import { hashToken } from '../utils/crypto.ts';
@@ -25,8 +25,7 @@ export async function requireDb(_req: Request, res: Response, next: NextFunction
   if (!isDbConnected()) {
     return res.status(503).json({
       error:
-        getDbError() ||
-        'MongoDB Atlas is not connected. Configure MONGODB_URI in environment variables to enable database persistence.',
+        'Our service is temporarily unavailable while reconnecting. Please try again in a moment.',
       missingConfig: env.mongodbUri ? [] : ['MONGODB_URI'],
     });
   }
@@ -44,7 +43,7 @@ export async function authenticate(
   if (!isDbConnected()) {
     return res.status(503).json({
       error:
-        getDbError() || 'MongoDB Atlas is not connected. Configure MONGODB_URI to authenticate.',
+        'Our service is temporarily unavailable while reconnecting. Please try again in a moment.',
       missingConfig: env.mongodbUri ? [] : ['MONGODB_URI'],
     });
   }
@@ -182,7 +181,9 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
     }
 
     if (!originHostMatches && customHeader !== 'TrafficPilot') {
-      return res.status(403).json({ error: 'CSRF validation failed.' });
+      return res.status(403).json({
+        error: 'Your security session expired. Please refresh the page and try again.',
+      });
     }
   }
 

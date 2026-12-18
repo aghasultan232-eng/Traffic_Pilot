@@ -1,6 +1,7 @@
 import { env } from '../config/env.ts';
 import { IntegrationModel } from '../models/index.ts';
 import { decryptSecrets, encryptSecrets } from '../utils/crypto.ts';
+import { toUserFriendlyError } from '../utils/userErrors.ts';
 
 interface GoogleTokens {
   access_token: string;
@@ -195,10 +196,20 @@ export async function fetchGoogleTrafficAnalytics(params: {
           result.errors.push('No verified Search Console properties found on the connected Google account.');
         }
       } else {
-        result.errors.push(`Google Search Console API returned HTTP ${sitesRes.status}`);
+        result.errors.push(
+          sitesRes.status === 401 || sitesRes.status === 403
+            ? 'Google Search Console access expired or was not granted. Please reconnect your account in Integrations.'
+            : 'We could not load Search Console data right now. Please try again in a moment.'
+        );
       }
     } catch (err) {
-      result.errors.push(err instanceof Error ? err.message : 'Failed to fetch Search Console data');
+      result.errors.push(
+        toUserFriendlyError(
+          err,
+          'We could not load Search Console data right now. Please try again in a moment.',
+          'integrations'
+        )
+      );
     }
   }
 
@@ -274,13 +285,23 @@ export async function fetchGoogleTrafficAnalytics(params: {
               .map(([date, val]) => ({ date, ...val })),
           };
         } else {
-          result.errors.push(`Google Analytics 4 API returned HTTP ${reportRes.status}`);
+          result.errors.push(
+            reportRes.status === 401 || reportRes.status === 403
+              ? 'Google Analytics access expired or was not granted. Please reconnect your account in Integrations.'
+              : 'We could not load Google Analytics data right now. Please try again in a moment.'
+          );
         }
       } else {
-        result.errors.push('No GA4 property found on the connected Google account.');
+        result.errors.push('No GA4 property was found on your connected Google account.');
       }
     } catch (err) {
-      result.errors.push(err instanceof Error ? err.message : 'Failed to fetch GA4 data');
+      result.errors.push(
+        toUserFriendlyError(
+          err,
+          'We could not load Google Analytics data right now. Please try again in a moment.',
+          'integrations'
+        )
+      );
     }
   }
 

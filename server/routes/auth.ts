@@ -36,6 +36,25 @@ import {
 
 const router = express.Router();
 
+function resolveAppBaseUrl(req: express.Request): string {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && /^https?:\/\//i.test(origin)) {
+    return origin.replace(/\/+$/, '');
+  }
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const host = (typeof forwardedHost === 'string' ? forwardedHost.split(',')[0] : req.get('host') || '').trim();
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto = (typeof forwardedProto === 'string' ? forwardedProto.split(',')[0] : req.protocol || 'https').trim();
+  if (host) {
+    return `${proto}://${host}`.replace(/\/+$/, '');
+  }
+  return env.appUrl;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function setSessionCookie(req: express.Request, res: Response, token: string, ttlMs: number) {
   const isHttps = isHttpsRequest(req);
   const expires = new Date(Date.now() + ttlMs);
@@ -212,7 +231,7 @@ router.post('/register', requireDb, rateLimit('register', 10, 15 * 60 * 1000), a
       emailSent: emailResult.sent,
       emailDeliveryNote: emailResult.sent
         ? 'Verification link sent to your email.'
-        : 'SMTP is not configured on this server; verify via Account Settings or configure SMTP_* secrets.',
+        : 'Welcome! You can verify your email address anytime from Settings.',
       token: sessionToken,
       user: formatUserResponse(user),
     });
@@ -327,7 +346,7 @@ router.post('/claim-admin', authenticate, async (req: AuthenticatedRequest, res)
     return res.status(403).json({ error: 'An administrator account already exists.' });
   }
   if (env.adminEmail && req.user!.email !== env.adminEmail) {
-    return res.status(403).json({ error: 'Only the configured ADMIN_EMAIL can claim initial admin access.' });
+    return res.status(403).json({ error: 'Administrator access is restricted to the designated account owner.' });
   }
   await UserModel.updateOne({ _id: req.user!.id }, { $set: { role: 'admin' } });
   await ActivityLogModel.create({
@@ -378,41 +397,68 @@ router.post('/resend-verification', authenticate, rateLimit('resend_verify', 5, 
   user.emailVerificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   await user.save();
 
-  const verifyUrl = `${env.appUrl}/verify-email?token=${token}&email=${encodeURIComponent(user.email)}`;
+  const verifyUrl = `${resolveAppBaseUrl(req)}/verify-email?token=${token}&email=${encodeURIComponent(user.email)}`;
   const mail = await sendWelcomeEmail(user.email, user.name, verifyUrl);
 
   return res.json({
     sent: mail.sent,
     message: mail.sent
       ? 'Verification email sent.'
-      : 'SMTP is not configured; email could not be dispatched.',
+      : 'Verification emails are currently unavailable. Please try again later or contact support.',
   });
 });
 
 // POST /api/auth/forgot-password
-router.post('/forgot-password', requireDb, rateLimit('forgot_pw', 5, 15 * 60 * 1000), async (req, res) => {
+router.post('/forgot-password', requireDb, rateLimit('forgot_pw', 8, 15 * 60 * 1000), async (req, res) => {
   const email = sanitizeString(req.body?.email, 180).toLowerCase();
-  if (!email) return res.status(400).json({ error: 'Email address is required.' });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
 
-  const user = await UserModel.findOne({ email });
+  let user = await UserModel.findOne({ email });
+  if (!user) {
+    user = await UserModel.findOne({ email: new RegExp(`^${escapeRegex(email)}$`, 'i') });
+  }
+
   if (user) {
     const token = generateRandomToken(24);
     user.passwordResetTokenHash = hashToken(token);
     user.passwordResetExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
     await user.save();
 
-    const resetUrl = `${env.appUrl}/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
-    await sendPasswordResetEmail(email, user.name, resetUrl);
+    const baseUrl = resolveAppBaseUrl(req);
+    const resetUrl = `${baseUrl}/reset-password?token=${token}&email=${encodeURIComponent(user.email)}`;
+    const mailResult = await sendPasswordResetEmail(user.email, user.name, resetUrl);
+
+    if (!mailResult.sent) {
+      console.error('[Auth Forgot Password] Email delivery failed:', mailResult.reason);
+      user.passwordResetTokenHash = null;
+      user.passwordResetExpiresAt = null;
+      await user.save();
+
+      const reasonLower = (mailResult.reason || '').toLowerCase();
+      if (reasonLower.includes('testing emails to your own email')) {
+        return res.status(503).json({
+          error:
+            'Our email sender is currently in testing mode and can only deliver to the account owner email. Please use your verified email or contact support.',
+        });
+      }
+      return res.status(503).json({
+        error:
+          'We could not send the password reset email right now. Please try again in a moment or contact support.',
+      });
+    }
   }
 
   return res.json({
+    sent: true,
     message:
-      'If an account exists for that email address, a password reset link has been sent (requires SMTP configuration).',
+      'If an account exists for that email address, we have sent a password reset link to your inbox. Check your spam or promotions folder if you do not see it within a minute.',
   });
 });
 
 // POST /api/auth/reset-password
-router.post('/reset-password', requireDb, rateLimit('reset_pw', 8, 15 * 60 * 1000), async (req, res) => {
+router.post('/reset-password', requireDb, rateLimit('reset_pw', 10, 15 * 60 * 1000), async (req, res) => {
   const email = sanitizeString(req.body?.email, 180).toLowerCase();
   const token = sanitizeString(req.body?.token, 128);
   const newPassword = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -420,24 +466,35 @@ router.post('/reset-password', requireDb, rateLimit('reset_pw', 8, 15 * 60 * 100
   if (!email || !token || newPassword.length < 8) {
     return res
       .status(400)
-      .json({ error: 'Valid email, token, and a new password (8+ characters) are required.' });
+      .json({ error: 'Please provide a valid reset link and a new password of at least 8 characters.' });
   }
 
-  const user = await UserModel.findOne({
+  let user = await UserModel.findOne({
     email,
     passwordResetTokenHash: hashToken(token),
     passwordResetExpiresAt: { $gt: new Date() },
   });
+  if (!user) {
+    user = await UserModel.findOne({
+      email: new RegExp(`^${escapeRegex(email)}$`, 'i'),
+      passwordResetTokenHash: hashToken(token),
+      passwordResetExpiresAt: { $gt: new Date() },
+    });
+  }
 
   if (!user) {
-    return res.status(400).json({ error: 'Password reset link is invalid or expired.' });
+    return res.status(400).json({ error: 'This password reset link is invalid or has expired. Please request a new one.' });
   }
 
   user.passwordHash = await hashPassword(newPassword);
   user.passwordResetTokenHash = null;
   user.passwordResetExpiresAt = null;
+  user.emailVerified = true;
   user.failedLoginAttempts = 0;
   user.lockUntil = null;
+  if (!user.authProviders.includes('email')) {
+    user.authProviders = [...user.authProviders, 'email'];
+  }
   await user.save();
 
   await SessionModel.deleteMany({ userId: user._id });
@@ -450,7 +507,7 @@ router.post('/reset-password', requireDb, rateLimit('reset_pw', 8, 15 * 60 * 100
     severity: 'warning',
   });
 
-  return res.json({ success: true, message: 'Password updated. Please log in with your new password.' });
+  return res.json({ success: true, message: 'Password updated! You can now log in with your new password.' });
 });
 
 function buildGoogleAuthUrl(state: string): string {
@@ -501,7 +558,7 @@ function sendAuthCallbackError(
 router.get('/google/url', (req, res) => {
   if (!env.googleClientId || !env.googleClientSecret) {
     return res.status(400).json({
-      error: 'Google OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing).',
+      error: 'Google Sign-In is temporarily unavailable. Please sign in with your email and password.',
     });
   }
   const { state, nonce } = createOAuthState({ mode: 'popup', purpose: 'google_auth' });
@@ -545,7 +602,7 @@ router.get(['/google/callback', '/google/callback/'], async (req, res) => {
       const msg =
         oauthError === 'access_denied'
           ? 'Google sign-in was cancelled.'
-          : `Google sign-in returned an error (${oauthError}).`;
+          : 'Google sign-in could not be completed. Please try again.';
       return sendAuthCallbackError(res, callbackMode, 400, oauthError, msg);
     }
 
@@ -555,7 +612,7 @@ router.get(['/google/callback', '/google/callback/'], async (req, res) => {
         callbackMode,
         400,
         'missing_code',
-        'Google did not return an authorization code. Please try again.'
+        'Google did not finish signing you in. Please try again.'
       );
     }
 
@@ -568,7 +625,7 @@ router.get(['/google/callback', '/google/callback/'], async (req, res) => {
         callbackMode,
         500,
         'database_unavailable',
-        'Database connection is temporarily unavailable. Please retry in a moment.'
+        'Our service is temporarily unavailable while reconnecting. Please try again in a moment.'
       );
     }
 
@@ -592,7 +649,7 @@ router.get(['/google/callback', '/google/callback/'], async (req, res) => {
         callbackMode,
         400,
         'google_token_failed',
-        'Google could not verify this sign-in request. Confirm your Google Cloud Authorized Redirect URI matches this app URL.'
+        'Google could not complete your sign-in right now. Please try again or sign in with your email and password.'
       );
     }
 
@@ -730,7 +787,7 @@ router.get('/apple/url', (req, res) => {
   if (!env.appleClientId || !env.appleTeamId || !env.appleKeyId || !env.applePrivateKey) {
     return res.status(400).json({
       error:
-        'Apple Sign In is not configured on this server (APPLE_CLIENT_ID / APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY missing).',
+        'Apple Sign-In is temporarily unavailable. Please sign in with your email and password.',
     });
   }
   const { state, nonce } = createOAuthState({ mode: 'popup', purpose: 'apple_auth' });

@@ -2,24 +2,29 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env.ts';
 
 let transporter: Transporter | null = null;
+let transporterKey = '';
 
 function getTransporter(): Transporter | null {
   if (!env.smtpHost || !env.smtpUser || !env.smtpPass) {
     return null;
   }
-  if (!transporter) {
+  const isGmail = env.smtpHost.toLowerCase().includes('gmail');
+  const smtpPass = isGmail ? env.smtpPass.replace(/\s+/g, '') : env.smtpPass;
+  const key = `${env.smtpHost}:${env.smtpPort}:${env.smtpUser}:${smtpPass.length}`;
+  if (!transporter || transporterKey !== key) {
     transporter = nodemailer.createTransport({
       host: env.smtpHost,
       port: env.smtpPort,
       secure: env.smtpPort === 465,
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
+      connectionTimeout: 12000,
+      greetingTimeout: 12000,
+      socketTimeout: 18000,
       auth: {
         user: env.smtpUser,
-        pass: env.smtpPass,
+        pass: smtpPass,
       },
     });
+    transporterKey = key;
   }
   return transporter;
 }
@@ -43,29 +48,143 @@ export async function sendTransactionalEmail(params: {
   subject: string;
   html: string;
   text: string;
-}): Promise<{ sent: boolean; reason?: string; messageId?: string }> {
+}): Promise<{
+  sent: boolean;
+  reason?: string;
+  messageId?: string;
+  provider?: 'resend_api' | 'smtp';
+  lastEvent?: string;
+}> {
   const mailer = getTransporter();
   if (!mailer) {
     return { sent: false, reason: 'SMTP is not configured' };
   }
+  const isResend = env.smtpHost.toLowerCase().includes('resend.com');
+  const isGmail = env.smtpHost.toLowerCase().includes('gmail');
+  const primaryFrom =
+    isGmail &&
+    env.smtpUser.includes('@') &&
+    (env.emailFrom.includes('no-reply@trafficpilot.io') || env.emailFrom.includes('onboarding@resend.dev'))
+      ? `Traffic Pilot <${env.smtpUser}>`
+      : env.emailFrom;
+
+  // When configured with Resend (smtp.resend.com + re_... key), use Resend's REST API
+  // so sender validation, bounce/suppression feedback, and error reasons are immediate and exact.
+  if (isResend && env.smtpPass.startsWith('re_')) {
+    const fallbackFrom = 'Traffic Pilot <onboarding@resend.dev>';
+    const sendViaResendApi = async (fromAddr: string) => {
+      const replyToValue =
+        typeof params.replyTo === 'string'
+          ? params.replyTo
+          : params.replyTo
+          ? `${stripHeaderControls(params.replyTo.name)} <${params.replyTo.address}>`
+          : undefined;
+
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.smtpPass}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddr,
+          to: [params.to],
+          ...(replyToValue ? { reply_to: replyToValue } : {}),
+          subject: stripHeaderControls(params.subject),
+          html: params.html,
+          text: params.text,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const json = (await resp.json().catch(() => ({}))) as {
+        id?: string;
+        message?: string;
+        name?: string;
+      };
+      return { ok: resp.ok, status: resp.status, json };
+    };
+
+    try {
+      let attempt = await sendViaResendApi(primaryFrom);
+      if (
+        !attempt.ok &&
+        primaryFrom !== fallbackFrom &&
+        /domain|sender|verify|not verified|from|validation/i.test(attempt.json?.message || '')
+      ) {
+        attempt = await sendViaResendApi(fallbackFrom);
+      }
+
+      if (!attempt.ok || !attempt.json?.id) {
+        const reason = attempt.json?.message || `Resend API error (${attempt.status})`;
+        console.error('[Traffic Pilot Email] Resend API rejected email:', reason);
+        return { sent: false, reason, provider: 'resend_api' };
+      }
+
+      const emailId = attempt.json.id;
+      let lastEvent: string | undefined;
+      for (const delayMs of [1000, 1200]) {
+        try {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          const statusResp = await fetch(
+            `https://api.resend.com/emails/${encodeURIComponent(emailId)}`,
+            {
+              headers: { Authorization: `Bearer ${env.smtpPass}` },
+              signal: AbortSignal.timeout(5000),
+            }
+          );
+          if (statusResp.ok) {
+            const detail = (await statusResp.json().catch(() => ({}))) as { last_event?: string };
+            lastEvent = detail.last_event;
+            if (
+              lastEvent &&
+              ['bounced', 'suppressed', 'failed', 'canceled'].includes(lastEvent)
+            ) {
+              console.error('[Traffic Pilot Email] Resend delivery failed event:', lastEvent);
+              return {
+                sent: false,
+                reason: `Email could not be delivered (${lastEvent}).`,
+                messageId: emailId,
+                provider: 'resend_api',
+                lastEvent,
+              };
+            }
+            if (lastEvent === 'delivered') {
+              break;
+            }
+          }
+        } catch {
+          // Non-fatal if status check times out
+        }
+      }
+
+      return { sent: true, messageId: emailId, provider: 'resend_api', lastEvent };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Resend API request failed';
+      console.error('[Traffic Pilot Email] Resend fetch error:', message);
+      return { sent: false, reason: message, provider: 'resend_api' };
+    }
+  }
+
   try {
     const info = await mailer.sendMail({
-      from: env.emailFrom,
+      from: primaryFrom,
       to: params.to,
       ...(params.replyTo ? { replyTo: params.replyTo } : {}),
       subject: stripHeaderControls(params.subject),
       html: params.html,
       text: params.text,
     });
+    if (Array.isArray(info?.rejected) && info.rejected.length > 0 && (!info.accepted || info.accepted.length === 0)) {
+      return { sent: false, reason: 'Recipient address was rejected by the mail server.' };
+    }
     return { sent: true, messageId: info?.messageId };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'SMTP delivery failed';
-    const isResend = env.smtpHost.toLowerCase().includes('resend.com');
     const fallbackFrom = 'Traffic Pilot <onboarding@resend.dev>';
     if (
       isResend &&
-      env.emailFrom !== fallbackFrom &&
-      /domain|sender|verify|not verified|from/i.test(message)
+      primaryFrom !== fallbackFrom &&
+      /domain|sender|verify|not verified|from|unauthorized|forbidden|550|553/i.test(message)
     ) {
       try {
         const retryInfo = await mailer.sendMail({
@@ -104,16 +223,24 @@ export async function sendWelcomeEmail(to: string, name: string, verifyUrl: stri
 }
 
 export async function sendPasswordResetEmail(to: string, name: string, resetUrl: string) {
+  const safeName = escapeHtml(name || 'there');
+  const safeUrl = escapeHtml(resetUrl);
   return sendTransactionalEmail({
     to,
     subject: 'Traffic Pilot — Reset your password',
-    text: `Hi ${name},\n\nReset your Traffic Pilot password using this link (valid for 1 hour): ${resetUrl}`,
-    html: `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;">
-      <h2 style="margin:0 0 12px;">Reset Your Password</h2>
-      <p>Hi ${name},</p>
-      <p>We received a request to reset your Traffic Pilot password. This link expires in 1 hour.</p>
-      <p style="margin:24px 0;"><a href="${resetUrl}" style="background:#2563eb;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:600;">Reset Password</a></p>
-      <p style="font-size:13px;color:#475569;">If you did not request this, you can safely ignore this email.</p>
+    text: `Hi ${name || 'there'},\n\nWe received a request to reset your Traffic Pilot password. Use the link below to choose a new password (valid for 1 hour):\n\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+    html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#f8fafc;color:#0f172a;">
+      <div style="background:#020617;color:#ffffff;padding:20px 24px;border-radius:10px 10px 0 0;">
+        <div style="font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#60a5fa;font-weight:700;">Traffic Pilot</div>
+        <h2 style="margin:6px 0 0;font-size:20px;font-weight:700;">Reset Your Password</h2>
+      </div>
+      <div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;padding:24px;border-radius:0 0 10px 10px;">
+        <p style="margin:0 0 12px;">Hi ${safeName},</p>
+        <p style="margin:0 0 20px;color:#334155;line-height:1.6;">We received a request to reset your Traffic Pilot password. Click the button below to choose a new password. This link expires in 1 hour.</p>
+        <p style="margin:24px 0;"><a href="${safeUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">Reset Password</a></p>
+        <p style="font-size:12px;color:#64748b;line-height:1.5;word-break:break-all;">If the button doesn&apos;t work, copy and paste this link into your browser:<br/><a href="${safeUrl}" style="color:#2563eb;">${safeUrl}</a></p>
+        <p style="margin:16px 0 0;font-size:12px;color:#64748b;">If you did not request a password reset, you can safely ignore this email.</p>
+      </div>
     </div>`,
   });
 }
