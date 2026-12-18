@@ -1,0 +1,6 @@
+{
+  "name": "Traffic Pilot",
+  "description": "Find What's Holding Your Website Back. Website auditing, SEO intelligence, competitor analysis, AI recommendations, and authorized optimization for US businesses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

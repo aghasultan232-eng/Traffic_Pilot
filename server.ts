@@ -1,0 +1,65 @@
+import 'dotenv/config';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import { connectDatabase } from './server/config/db.ts';
+import { env } from './server/config/env.ts';
+import { csrfProtection } from './server/middleware/auth.ts';
+import authRoutes from './server/routes/auth.ts';
+import apiRoutes, { handleStripeWebhook } from './server/routes/api.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+async function startServer() {
+  void connectDatabase();
+
+  const app = express();
+  app.set('trust proxy', 1);
+
+  // Security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Stripe webhook requires raw body before JSON parsing
+  app.post(
+    '/api/billing/webhook',
+    express.raw({ type: 'application/json' }),
+    handleStripeWebhook
+  );
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+  app.use(csrfProtection);
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api', apiRoutes);
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(env.port, '0.0.0.0', () => {
+    console.log(`[Traffic Pilot] Server listening on http://0.0.0.0:${env.port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('[Traffic Pilot] Fatal startup error:', err);
+  process.exit(1);
+});
