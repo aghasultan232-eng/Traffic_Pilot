@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: traffic-pilot
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npx tsx server.ts
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_URL
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: INTEGRATION_ENCRYPTION_KEY
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: WHATSAPP_NUMBER
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FREE_TRIAL_AUDIT_LIMIT
+        value: "3"
