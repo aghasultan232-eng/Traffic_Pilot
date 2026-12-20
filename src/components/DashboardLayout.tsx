@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Activity,
+  AlertCircle,
   BarChart3,
   Bell,
-  CreditCard,
+  Clock,
   Globe,
   HelpCircle,
   History,
@@ -16,10 +16,11 @@ import {
   Plug,
   Search,
   Settings,
-  ShieldAlert,
+  ShieldCheck,
   Sun,
   TrendingUp,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -35,7 +36,7 @@ interface DashboardLayoutProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { label: 'Overview', path: '/dashboard', icon: LayoutDashboard },
   { label: 'My Website', path: '/dashboard/website', icon: Globe },
   { label: 'Website Audit', path: '/dashboard/audit', icon: Search },
@@ -46,17 +47,25 @@ const NAV_ITEMS = [
   { label: 'Audit History', path: '/dashboard/history', icon: History },
   { label: 'Integrations', path: '/dashboard/integrations', icon: Plug },
   { label: 'Settings', path: '/dashboard/settings', icon: Settings },
-  { label: 'Billing', path: '/dashboard/billing', icon: CreditCard },
+  { label: 'Upgrade / Membership', path: '/dashboard/billing', icon: Wallet },
   { label: 'Help & Support', path: '/dashboard/support', icon: HelpCircle },
 ];
 
 export function DashboardLayout({ currentPath, onNavigate, children }: DashboardLayoutProps) {
-  const { user, quota, logout, welcomeMessage, clearWelcomeMessage } = useAuth();
+  const { user, quota, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+
+  const navItems =
+    user?.role === 'admin'
+      ? [
+          ...BASE_NAV_ITEMS,
+          { label: 'Admin Dashboard', path: '/admin', icon: ShieldCheck },
+        ]
+      : BASE_NAV_ITEMS;
 
   const loadNotifications = async () => {
     try {
@@ -66,13 +75,13 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
     } catch {
-      // ignore if DB unavailable
+      // ignore
     }
   };
 
   useEffect(() => {
-    void loadNotifications();
-  }, [currentPath]);
+    if (user) void loadNotifications();
+  }, [currentPath, user]);
 
   const markAllRead = async () => {
     try {
@@ -84,9 +93,40 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
     }
   };
 
-  const activeNav =
-    NAV_ITEMS.find((n) => n.path === currentPath) ||
-    (currentPath === '/admin' ? { label: 'Admin Console', path: '/admin' } : NAV_ITEMS[0]);
+  const activeNav = navItems.find((n) => n.path === currentPath) || navItems[0];
+  const isPremium = Boolean(quota?.isPremium || user?.isPremium);
+  const isPending = !isPremium && (quota?.subscriptionStatus === 'payment_pending' || user?.subscriptionStatus === 'payment_pending');
+  const isRestricted = user?.accountStatus === 'suspended' || user?.accountStatus === 'revoked';
+  const auditsUsed = quota?.auditsUsed ?? 0;
+  const auditLimit = Math.max(1, quota?.monthlyAuditLimit ?? 3);
+  const auditsRemaining = Math.max(0, quota?.auditsRemaining ?? auditLimit - auditsUsed);
+  const usagePct = Math.min(100, Math.round((auditsUsed / auditLimit) * 100));
+
+  const statusBadgeLabel = isRestricted
+    ? user?.accountStatus === 'suspended'
+      ? 'ACCOUNT SUSPENDED'
+      : 'ACCESS REVOKED'
+    : isPremium
+    ? 'PREMIUM ACCESS'
+    : isPending
+    ? 'PAYMENT PENDING'
+    : 'FREE TRIAL';
+
+  const statusBadgeColor = isRestricted
+    ? 'text-rose-400 font-semibold'
+    : isPremium
+    ? 'text-emerald-400 font-semibold'
+    : isPending
+    ? 'text-amber-400 font-semibold'
+    : quota?.limitReached
+    ? 'text-rose-400 font-semibold'
+    : 'text-blue-400 font-semibold';
+
+  const handleLogout = async () => {
+    setSidebarOpen(false);
+    await logout();
+    onNavigate('/login');
+  };
 
   const renderSidebarNav = () => (
     <div className="flex flex-col h-full">
@@ -112,7 +152,7 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const active = currentPath === item.path;
           return (
             <button
@@ -133,51 +173,65 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
             </button>
           );
         })}
-
-        {user?.role === 'admin' && (
-          <div className="pt-3 mt-3 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={() => {
-                setSidebarOpen(false);
-                onNavigate('/admin');
-              }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                currentPath === '/admin'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-amber-300 hover:bg-slate-900 hover:text-amber-200'
-              }`}
-            >
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>Admin Panel</span>
-            </button>
-          </div>
-        )}
       </nav>
 
       <div className="p-4 border-t border-slate-800 space-y-3">
         <div className="text-xs">
-          <div className="font-semibold text-white truncate">{user?.name}</div>
-          <div className="text-slate-400 truncate">{user?.email}</div>
-          <div className="mt-1 text-blue-400 uppercase font-mono text-[11px] flex items-center justify-between gap-2">
-            <span>{user?.subscriptionPlan || 'free'} plan</span>
+          <div className="font-semibold text-white truncate">{user?.fullName || user?.name || 'Member'}</div>
+          {user?.email && <div className="text-slate-400 truncate">{user.email}</div>}
+          <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[10px]">
+            <span className={statusBadgeColor}>{statusBadgeLabel}</span>
             {quota && (
-              <span className={quota.limitReached ? 'text-amber-400' : 'text-slate-400'}>
-                {quota.auditsUsed}/{quota.monthlyAuditLimit} used
+              <span
+                className={
+                  isRestricted || (!isPremium && quota.limitReached)
+                    ? 'text-rose-400 tabular-nums'
+                    : 'text-slate-300 tabular-nums'
+                }
+              >
+                {auditsRemaining} of {auditLimit} left
               </span>
             )}
           </div>
+          {quota && !isRestricted && (
+            <div className="mt-2 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  isPremium
+                    ? 'bg-emerald-500'
+                    : auditsRemaining === 0
+                    ? 'bg-rose-500'
+                    : auditsRemaining === 1
+                    ? 'bg-amber-500'
+                    : 'bg-blue-500'
+                }`}
+                style={{ width: `${usagePct}%` }}
+              />
+            </div>
+          )}
         </div>
+
+        {!isPremium && !isRestricted && (
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              onNavigate('/dashboard/billing');
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white cursor-pointer"
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            <span>{isPending ? 'View Upgrade Request' : 'Get Full Access'}</span>
+          </button>
+        )}
+
         <button
           type="button"
-          onClick={async () => {
-            await logout();
-            onNavigate('/login');
-          }}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-700 hover:bg-slate-900 text-xs font-medium text-slate-200 cursor-pointer"
+          onClick={() => void handleLogout()}
+          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-900 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Log Out</span>
+          <span>Logout</span>
         </button>
       </div>
     </div>
@@ -185,12 +239,10 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 bg-slate-950 text-white border-r border-slate-800/80 shrink-0 sticky top-0 h-screen">
         {renderSidebarNav()}
       </aside>
 
-      {/* Mobile Drawer */}
       <AnimatePresence>
         {sidebarOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
@@ -215,9 +267,7 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
         )}
       </AnimatePresence>
 
-      {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar Contract */}
         <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 flex items-center justify-between gap-4 sticky top-0 z-30 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -317,18 +367,51 @@ export function DashboardLayout({ currentPath, onNavigate, children }: Dashboard
           </div>
         </header>
 
-        {welcomeMessage && (
-          <div className="mx-6 mt-5 p-4 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/80 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 text-sm text-blue-950 dark:text-blue-100 font-medium">
-              <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>{welcomeMessage}</span>
+        {isRestricted && (
+          <div
+            role="alert"
+            className="mx-6 mt-5 p-4 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 flex flex-wrap items-center justify-between gap-4"
+          >
+            <div className="flex items-start gap-3 text-sm text-rose-950 dark:text-rose-100">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold">
+                  {user?.accountStatus === 'suspended' ? 'Account Suspended.' : 'Access Revoked.'}
+                </span>{' '}
+                <span className="text-xs text-rose-800 dark:text-rose-200">
+                  Your access has been restricted by the administrator. Please reach out via
+                  WhatsApp or Gmail on the Membership or Support page.
+                </span>
+              </div>
             </div>
             <button
               type="button"
-              onClick={clearWelcomeMessage}
-              className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-white cursor-pointer"
+              onClick={() => onNavigate('/dashboard/support')}
+              className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
             >
-              Dismiss
+              Contact Support
+            </button>
+          </div>
+        )}
+
+        {isPending && !isRestricted && (
+          <div className="mx-6 mt-5 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3 text-sm text-amber-950 dark:text-amber-100">
+              <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold">Payment Pending Verification.</span>{' '}
+                <span className="text-xs text-amber-900 dark:text-amber-200">
+                  Please contact our administrator via WhatsApp or Gmail to complete payment.
+                  Premium Access activates once verified.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/dashboard/billing')}
+              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              Contact Admin
             </button>
           </div>
         )}

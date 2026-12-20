@@ -16,7 +16,7 @@ const TECHNICAL_CLIENT_PATTERNS = [
   /econnrefused|econnreset|enotfound|etimedout|eai_again|epipe/i,
   /failed to fetch|networkerror|load failed|fetch failed/i,
   /mongoservererror|mongonetworkerror|mongodb_uri|0\.0\.0\.0\/0|cloud run|whitelist/i,
-  /stripe_secret_key|google_client_id|apple_client_id|smtp_/i,
+  /jwt_secret|admin_email|google_client_id|smtp_/i,
   /typeerror|referenceerror|cannot read properties|undefined is not/i,
   /csrf validation failed/i,
 ];

@@ -14,6 +14,7 @@ import {
 import { apiFetch, extractDomainFromInput, getErrorMessage } from '../lib/api';
 import type { PlanDefinition } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { ContactButtons } from '../components/ContactButtons';
 import { EASE_OUT_EXPO, RevealSection, StaggerCard, StaggerGrid } from '../components/MotionPrimitives';
 
 interface PublicPageProps {
@@ -21,12 +22,13 @@ interface PublicPageProps {
 }
 
 export function FeaturesPage({ onNavigate }: PublicPageProps) {
-  const { user } = useAuth();
+  const { user, health } = useAuth();
+  const trialLimit = health?.freeTrialAuditLimit ?? 3;
   const capabilities = [
     {
       icon: Globe,
       title: 'Live Multi-Page Website Crawler',
-      desc: 'Crawls live HTML pages with SSRF protection, inspects /robots.txt and /sitemap.xml, detects broken internal links, and extracts full metadata and heading hierarchy.',
+      desc: 'Crawls live HTML pages with safety checks, inspects /robots.txt and /sitemap.xml, detects broken internal links, and extracts full metadata and heading hierarchy.',
     },
     {
       icon: BarChart3,
@@ -41,17 +43,17 @@ export function FeaturesPage({ onNavigate }: PublicPageProps) {
     {
       icon: Cpu,
       title: 'Evidence-Grounded AI Recommendations',
-      desc: 'Uses your real crawled titles, headings, and word counts to propose concrete fixes, complete with severity, difficulty, and expected impact.',
+      desc: 'Unlocked with Premium Access: uses your real crawled titles, headings, and word counts to propose copy-ready fixes with clear impact and priority.',
     },
     {
       icon: ShieldCheck,
-      title: 'Read-Only Safety & Copy-Ready Fixes',
-      desc: 'Traffic Pilot never modifies your website. Paid plans include step-by-step implementation guides and copy-ready fixes to apply safely yourself.',
+      title: 'Read-Only Safety & Zero Site Edits',
+      desc: 'Traffic Pilot never modifies your website. Follow step-by-step instructions safely inside your own CMS or codebase.',
     },
     {
       icon: SlidersHorizontal,
-      title: 'Competitor Intelligence & History',
-      desc: 'On Paid plans, discover 10 competing domains via search grounding, inspect competitor pages, compare historical audits, and export PDF reports.',
+      title: 'Competitor Intelligence & PDF Reports',
+      desc: 'With Premium Access, discover 10 competing domains via search grounding, inspect competitor pages, compare historical audits, and export PDF reports.',
     },
   ];
 
@@ -66,11 +68,11 @@ export function FeaturesPage({ onNavigate }: PublicPageProps) {
         >
           <p className="text-sm font-medium text-blue-400">Platform Capabilities</p>
           <h1 className="mt-3 font-display text-3xl sm:text-5xl font-bold tracking-tight text-balance">
-            Everything Required to Diagnose and Improve Low Website Traffic
+            Everything Needed to Find Why Your Website Isn&apos;t Ranking
           </h1>
           <p className="mt-4 text-lg text-slate-300 leading-relaxed">
             Traffic Pilot combines real HTTP auditing, Google Search analytics, competitor
-            discovery, and read-only AI guidance inside one focused workspace.
+            discovery, and read-only AI recommendations inside a secure member workspace.
           </p>
         </motion.div>
       </section>
@@ -93,9 +95,11 @@ export function FeaturesPage({ onNavigate }: PublicPageProps) {
       <section className="max-w-7xl mx-auto px-6 pb-20">
         <RevealSection className="p-8 rounded-xl bg-slate-950 dark:bg-slate-900 border border-slate-800 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div>
-            <h2 className="font-display text-2xl font-bold">Ready to audit your live website?</h2>
+            <h2 className="font-display text-2xl font-bold">
+              Ready for your {trialLimit} free trial reports?
+            </h2>
             <p className="text-sm text-slate-300 mt-1">
-              Run your first crawl in minutes and inspect every finding with zero guesswork.
+              Create your account in seconds and run your first live SEO audit.
             </p>
           </div>
           <button
@@ -103,7 +107,7 @@ export function FeaturesPage({ onNavigate }: PublicPageProps) {
             onClick={() => onNavigate(user ? '/dashboard/audit' : '/signup')}
             className="inline-flex items-center gap-2 px-5 py-3 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer group transition-colors"
           >
-            <span>Start Website Audit</span>
+            <span>{user ? 'Run SEO Audit' : 'Start Free Trial'}</span>
             <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
           </button>
         </RevealSection>
@@ -113,26 +117,28 @@ export function FeaturesPage({ onNavigate }: PublicPageProps) {
 }
 
 export function HowItWorksPage({ onNavigate }: PublicPageProps) {
+  const { user, health } = useAuth();
+  const trialLimit = health?.freeTrialAuditLimit ?? 3;
   const steps = [
     {
       num: '01',
-      title: 'Submit Your Website URL',
-      body: 'Enter your public URL on the homepage or inside your workspace. Traffic Pilot validates that the domain resolves publicly and blocks private/internal targets.',
+      title: 'Create Your Account',
+      body: 'Sign up with your full name, email address, and password. Your account keeps your audits, website settings, and trial credits saved securely.',
     },
     {
       num: '02',
-      title: '10-Step Real Crawl & Scoring Pipeline',
-      body: 'Our backend checks server availability, crawls internal pages, inspects robots.txt and sitemap.xml, measures TTFB and PageSpeed Insights, evaluates mobile usability, and computes your 0–100 score.',
+      title: `Run ${trialLimit} Free Trial Audits`,
+      body: 'Our backend crawls your pages, checks robots.txt and sitemap.xml, measures TTFB and PageSpeed Insights, and produces your full 0–100 diagnostic report.',
     },
     {
       num: '03',
-      title: 'Read-Only Reports & Traffic Signals',
-      body: 'Free accounts inspect technical, SEO, performance, and traffic visibility on any public website URL without making any edits.',
+      title: 'Contact via WhatsApp or Gmail',
+      body: 'Ready for full access? Click "Get Full Access" to mark your request as Payment Pending, then message our administrator directly via WhatsApp or Gmail to arrange payment.',
     },
     {
       num: '04',
-      title: 'Upgrade for Competitors & AI Action Plans',
-      body: 'Pro and Business plans unlock 10-competitor discovery, keyword gap analysis, copy-ready AI recommendations, and PDF exports—Traffic Pilot still never touches your live site.',
+      title: 'Administrator Activates Premium Access',
+      body: 'Once your payment is manually verified, the administrator activates Premium Access—unlocking AI recommendations, 10-competitor discovery, PDF exports, and up to 100 audits per month.',
     },
   ];
 
@@ -146,7 +152,7 @@ export function HowItWorksPage({ onNavigate }: PublicPageProps) {
         >
           <p className="text-sm font-medium text-blue-600 dark:text-blue-400">How It Works</p>
           <h1 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
-            A Transparent, Four-Stage Traffic Recovery Workflow
+            From Free Diagnostic Reports to Full Google Ranking Plan
           </h1>
         </motion.div>
 
@@ -167,13 +173,13 @@ export function HowItWorksPage({ onNavigate }: PublicPageProps) {
           ))}
         </StaggerGrid>
 
-        <RevealSection delay={0.12} className="mt-10 flex gap-4">
+        <RevealSection delay={0.12} className="mt-10 flex flex-wrap gap-4">
           <button
             type="button"
-            onClick={() => onNavigate('/signup')}
+            onClick={() => onNavigate(user ? '/dashboard/audit' : '/signup')}
             className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg cursor-pointer transition-colors"
           >
-            Create Free Account
+            {user ? 'Run Website Audit' : 'Create Free Account'}
           </button>
           <button
             type="button"
@@ -189,8 +195,9 @@ export function HowItWorksPage({ onNavigate }: PublicPageProps) {
 }
 
 export function PricingPage({ onNavigate }: PublicPageProps) {
-  const { user } = useAuth();
+  const { user, quota, health } = useAuth();
   const [plans, setPlans] = useState<PlanDefinition[]>([]);
+  const trialLimit = health?.freeTrialAuditLimit ?? 3;
 
   useEffect(() => {
     apiFetch<{ plans: PlanDefinition[] }>('/api/billing/plans')
@@ -200,39 +207,23 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
 
   const fallbackPlans: PlanDefinition[] = [
     {
-      id: 'free',
-      name: 'Free',
-      priceMonthly: 0,
-      monthlyAuditLimit: 3,
+      id: 'free_trial',
+      name: 'Free Trial',
+      monthlyAuditLimit: trialLimit,
       maxCrawlPages: 5,
       competitorAnalysis: false,
       aiRecommendationsLimit: 0,
       pdfExport: false,
-      oneClickOptimization: false,
       priorityProcessing: false,
     },
     {
-      id: 'pro',
-      name: 'Pro',
-      priceMonthly: 49,
-      monthlyAuditLimit: 30,
-      maxCrawlPages: 15,
+      id: 'premium',
+      name: 'Premium Access',
+      monthlyAuditLimit: 100,
+      maxCrawlPages: 25,
       competitorAnalysis: true,
       aiRecommendationsLimit: 25,
       pdfExport: true,
-      oneClickOptimization: true,
-      priorityProcessing: false,
-    },
-    {
-      id: 'business',
-      name: 'Business',
-      priceMonthly: 149,
-      monthlyAuditLimit: 150,
-      maxCrawlPages: 30,
-      competitorAnalysis: true,
-      aiRecommendationsLimit: 100,
-      pdfExport: true,
-      oneClickOptimization: true,
       priorityProcessing: true,
     },
   ];
@@ -241,7 +232,7 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
 
   return (
     <div className="bg-white dark:bg-slate-950 py-16">
-      <div className="max-w-7xl mx-auto px-6">
+      <div className="max-w-5xl mx-auto px-6">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -249,17 +240,19 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
           className="text-center max-w-2xl mx-auto"
         >
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
-            Pricing Built for Predictable Organic Growth
+            Start Free, Unlock Premium Access Directly
           </h1>
           <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
-            Every plan includes 1 active website, SSRF-safe crawling, and strict private workspace
-            isolation.
+            Test Traffic Pilot with {trialLimit} free diagnostic audit reports. When you&apos;re
+            ready for AI recommendations and competitor intelligence, contact our administrator via
+            WhatsApp or Gmail for manual verification.
           </p>
         </motion.div>
 
-        <StaggerGrid immediate className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6">
+        <StaggerGrid immediate className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-6">
           {activePlans.map((p) => {
-            const highlight = p.id === 'pro';
+            const highlight = p.id === 'premium';
+            const isCurrent = Boolean(user && quota?.plan === p.id);
             return (
               <StaggerCard
                 key={p.id}
@@ -270,19 +263,28 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
                 }`}
               >
                 <div>
-                  <h2 className="font-display text-xl font-bold">{p.name}</h2>
-                  <div className="mt-4 flex items-baseline gap-1">
-                    <span className="font-mono text-4xl font-bold tabular-nums">
-                      ${p.priceMonthly}
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-xl font-bold">{p.name}</h2>
+                    {isCurrent && (
+                      <span className="text-xs font-semibold text-emerald-400">Active</span>
+                    )}
+                  </div>
+                  <div className="mt-4 flex items-baseline gap-2">
+                    <span className="font-mono text-4xl font-bold">
+                      {highlight ? 'Custom' : 'Free'}
                     </span>
                     <span className={highlight ? 'text-slate-400 text-sm' : 'text-slate-500 dark:text-slate-400 text-sm'}>
-                      /month
+                      {highlight ? 'manual activation' : `${p.monthlyAuditLimit} trial reports`}
                     </span>
                   </div>
                   <ul className="mt-6 space-y-3 text-sm">
                     <li className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-blue-500 dark:text-blue-400 shrink-0" />
-                      <span className="tabular-nums">{p.monthlyAuditLimit} audits per month</span>
+                      <span className="tabular-nums">
+                        {p.id === 'free_trial'
+                          ? `${p.monthlyAuditLimit} free trial website audits`
+                          : `${p.monthlyAuditLimit} audits per month`}
+                      </span>
                     </li>
                     <li className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-blue-500 dark:text-blue-400 shrink-0" />
@@ -300,7 +302,7 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
                         AI recommendations:{' '}
                         {p.aiRecommendationsLimit > 0
                           ? `Up to ${p.aiRecommendationsLimit}/audit`
-                          : 'Pro & Business'}
+                          : 'Locked (report only)'}
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
@@ -310,7 +312,8 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
                         }`}
                       />
                       <span>
-                        10 Competitors per audit: {p.competitorAnalysis ? 'Included' : 'Pro & Business'}
+                        10 Competitors per audit:{' '}
+                        {p.competitorAnalysis ? 'Included' : 'Premium Access only'}
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
@@ -321,7 +324,7 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
                       />
                       <span>
                         PDF audit report export:{' '}
-                        {p.pdfExport ? 'Included' : 'Pro & Business'}
+                        {p.pdfExport ? 'Included' : 'Premium Access only'}
                       </span>
                     </li>
                   </ul>
@@ -329,19 +332,31 @@ export function PricingPage({ onNavigate }: PublicPageProps) {
 
                 <button
                   type="button"
-                  onClick={() => onNavigate(user ? '/dashboard/billing' : '/signup')}
+                  onClick={() => onNavigate(highlight ? (user ? '/dashboard/billing' : '/signup') : (user ? '/dashboard/audit' : '/signup'))}
                   className={`mt-8 w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
                     highlight
                       ? 'bg-blue-600 hover:bg-blue-500 text-white'
                       : 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 text-white'
                   }`}
                 >
-                  {user ? 'Manage Plan in Billing' : `Get Started with ${p.name}`}
+                  {highlight ? 'Get Full Access' : 'Start Free Trial'}
                 </button>
               </StaggerCard>
             );
           })}
         </StaggerGrid>
+
+        <div className="mt-10 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 text-center space-y-3">
+          <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+            Prefer to reach our administrator directly?
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Message us on WhatsApp or Gmail for payment details and quick Premium activation.
+          </p>
+          <div className="flex justify-center pt-1">
+            <ContactButtons />
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -360,16 +375,16 @@ export function AboutPage({ onNavigate }: PublicPageProps) {
         >
           <p className="text-sm font-medium text-blue-600 dark:text-blue-400">About Traffic Pilot</p>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
-            Built to Help American Businesses Turn Invisible Websites into Reliable Growth Channels
+            Built to Help Website Owners Discover Why They Aren&apos;t Ranking on Google
           </h1>
           <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            Too many online businesses invest in websites that fail to generate search traffic,
-            qualified leads, or revenue—and get handed generic checklists or inflated vanity scores.
+            Too many website owners invest in building a site that never gets Google traffic—and
+            only receive vague checklists or confusing jargon.
           </p>
           <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            Traffic Pilot takes a disciplined engineering approach: real multi-page crawling,
-            transparent scoring tied to measurable evidence, verified first-party Search Console and
-            GA4 telemetry, and read-only recommendations you stay 100% in control of implementing.
+            Traffic Pilot takes a clear, practical approach: real multi-page crawling, transparent
+            scoring backed by evidence, optional Search Console and GA4 sync, and read-only AI
+            recommendations you stay 100% in control of applying.
           </p>
           <div className="pt-2">
             <button
@@ -377,7 +392,7 @@ export function AboutPage({ onNavigate }: PublicPageProps) {
               onClick={() => onNavigate('/contact')}
               className="px-5 py-2.5 bg-slate-950 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-sm font-semibold rounded-lg cursor-pointer transition-colors"
             >
-              Contact Our Team
+              Contact Support
             </button>
           </div>
         </motion.div>
@@ -409,11 +424,11 @@ export function AboutPage({ onNavigate }: PublicPageProps) {
 }
 
 const CONTACT_PURPOSES = [
-  'Enterprise Website Auditing',
+  'Premium Access & Payment Details',
+  'Website Audit Question',
   'Custom CMS & Analytics Integrations',
-  'Billing & Paid Plan Upgrade',
   'Technical Support',
-  'Partnership & General Inquiry',
+  'General Inquiry',
 ];
 
 export function ContactPage() {
@@ -439,7 +454,7 @@ export function ContactPage() {
   useEffect(() => {
     if (user && !prefilledRef.current) {
       prefilledRef.current = true;
-      setName((prev) => prev || user.name || '');
+      setName((prev) => prev || user.fullName || user.name || '');
       setEmail((prev) => prev || user.email || '');
     }
   }, [user]);
@@ -499,7 +514,7 @@ export function ContactPage() {
         emailSent: Boolean(res.emailSent),
         submittedAt: res.submittedAt,
       });
-      setName(user?.name || '');
+      setName(user?.fullName || user?.name || '');
       setEmail(user?.email || '');
       setSubject('');
       setCompany('');
@@ -517,23 +532,24 @@ export function ContactPage() {
 
   return (
     <div className="bg-white dark:bg-slate-950 py-16">
-      <div className="max-w-3xl mx-auto px-6">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
-          Contact Traffic Pilot
-        </h1>
-        <p className="mt-2 text-base text-slate-600 dark:text-slate-300">
-          Questions about website auditing, technical support, integrations, or billing? Complete
-          all required fields below to send your support inquiry.
-        </p>
-        {user && (
-          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            Signed in as {user.email} · Your account ID will be attached automatically for faster
-            support.
+      <div className="max-w-3xl mx-auto px-6 space-y-8">
+        <div>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
+            Contact Traffic Pilot
+          </h1>
+          <p className="mt-2 text-base text-slate-600 dark:text-slate-300">
+            Reach us instantly via WhatsApp or Gmail for Premium Access, or submit the form below.
           </p>
-        )}
+        </div>
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-5 p-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900">
-          {/* Anti-spam honeypot field */}
+        <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 space-y-3">
+          <div className="text-sm font-semibold text-slate-950 dark:text-white">
+            Direct Contact (Fastest for Full Access Verification)
+          </div>
+          <ContactButtons />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5 p-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900">
           <div className="sr-only" aria-hidden="true">
             <label htmlFor="contact-trap">Leave this field empty</label>
             <input
@@ -603,7 +619,7 @@ export function ContactPage() {
               <input
                 type="email"
                 required
-                placeholder="jane@company.com"
+                placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
@@ -624,16 +640,11 @@ export function ContactPage() {
               <input
                 type="text"
                 required
-                placeholder="e.g. Help with Google Search Console setup"
+                placeholder="e.g. Request for Premium Access"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
               />
-              {subject.trim().length > 0 && !subjectValid && (
-                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                  Subject must be at least 3 characters.
-                </p>
-              )}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -658,12 +669,12 @@ export function ContactPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Company <span className="text-rose-600 dark:text-rose-400">*</span>
+                Company / Website Name <span className="text-rose-600 dark:text-rose-400">*</span>
               </label>
               <input
                 type="text"
                 required
-                placeholder="Acme Inc."
+                placeholder="Your Business"
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
@@ -701,11 +712,6 @@ export function ContactPage() {
               onChange={(e) => setMessage(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
             />
-            {message.trim().length > 0 && !messageValid && (
-              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                Please enter at least 10 characters.
-              </p>
-            )}
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -713,7 +719,7 @@ export function ContactPage() {
               type="submit"
               disabled={submitting || !isFormValid}
               aria-disabled={submitting || !isFormValid}
-              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg cursor-pointer transition-colors"
+              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg cursor-pointer transition-colors"
             >
               {submitting ? 'Sending...' : 'Send Message'}
             </button>
@@ -745,24 +751,24 @@ export function LegalPage({ type }: { type: 'privacy' | 'terms' }) {
         {type === 'privacy' ? (
           <>
             <p>
-              Traffic Pilot collects account information (name, email address, hashed credentials)
-              and website audit data solely to operate diagnostics, competitor intelligence, and
-              read-only recommendations.
+              Traffic Pilot stores your account profile (full name and email address), salted
+              password hash, subscription status, audit history, and support requests securely in
+              our configured database so your reports and access status persist across sessions.
             </p>
             <h2 className="font-display text-lg font-semibold text-slate-950 dark:text-white pt-2">
               Third-Party Authorizations &amp; Credential Protection
             </h2>
             <p>
-              Read-only OAuth tokens for Google Search Console and Google Analytics 4 are encrypted
-              at rest using AES-256-GCM and isolated by authenticated user ID in MongoDB Atlas.
-              Traffic Pilot never shares private analytics data across accounts.
+              If you choose to connect Google Search Console or Google Analytics 4, read-only OAuth
+              tokens are encrypted at rest. Traffic Pilot never edits your website or Google
+              properties.
             </p>
             <h2 className="font-display text-lg font-semibold text-slate-950 dark:text-white pt-2">
-              Data Retention &amp; Deletion
+              Support &amp; Membership Inquiries
             </h2>
             <p>
-              You may disconnect integrations or request account deletion at any time via Settings
-              or by contacting support.
+              Details submitted via the Contact page or direct WhatsApp/Gmail upgrade inquiries are
+              used solely to verify manual payments and support your account.
             </p>
           </>
         ) : (
@@ -781,11 +787,13 @@ export function LegalPage({ type }: { type: 'privacy' | 'terms' }) {
               engine rankings or future traffic volume.
             </p>
             <h2 className="font-display text-lg font-semibold text-slate-950 dark:text-white pt-2">
-              Subscriptions &amp; Usage Limits
+              Free Trial &amp; Administrator-Activated Premium Access
             </h2>
             <p>
-              Paid subscriptions are billed monthly through Stripe and remain active until canceled
-              through the billing portal.
+              New accounts start on a limited Free Trial. Requests for Premium Access place an
+              account in Payment Pending status until manual payment is verified and activated by
+              the Traffic Pilot administrator. The administrator may revoke or suspend access at
+              any time for policy violations or expired memberships.
             </p>
           </>
         )}

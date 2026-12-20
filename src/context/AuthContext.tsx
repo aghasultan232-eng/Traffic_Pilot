@@ -1,31 +1,37 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, setAuthToken } from '../lib/api';
-import type { AuditQuotaStatus, HealthStatus, User } from '../types';
+import { apiFetch } from '../lib/api';
+import type { AuditQuotaStatus, ContactLinks, HealthStatus, User } from '../types';
+
+interface AuthMeResponse {
+  authenticated: boolean;
+  user: User | null;
+  quota: AuditQuotaStatus | null;
+  contact?: ContactLinks;
+  mongodbConfigured?: boolean;
+  mongodbConnected?: boolean;
+}
+
+interface AuthActionResponse {
+  user: User;
+  quota: AuditQuotaStatus;
+  contact?: ContactLinks;
+}
 
 interface AuthContextValue {
   user: User | null;
   quota: AuditQuotaStatus | null;
+  contact: ContactLinks | null;
   loading: boolean;
   health: HealthStatus | null;
+  mongodbConfigured: boolean;
+  mongodbConnected: boolean;
   pendingAuditUrl: string | null;
-  welcomeMessage: string | null;
   setPendingAuditUrl: (url: string | null) => void;
-  clearWelcomeMessage: () => void;
   refreshUser: () => Promise<User | null>;
   refreshQuota: () => Promise<AuditQuotaStatus | null>;
   refreshHealth: () => Promise<void>;
-  login: (params: {
-    email: string;
-    password: string;
-    rememberMe?: boolean;
-  }) => Promise<User>;
-  register: (params: {
-    name: string;
-    email: string;
-    password: string;
-    confirmPassword: string;
-    acceptedTerms: boolean;
-  }) => Promise<{ user: User; message: string }>;
+  login: (email: string, password: string) => Promise<AuthActionResponse>;
+  signup: (fullName: string, email: string, password: string) => Promise<AuthActionResponse>;
   logout: () => Promise<void>;
 }
 
@@ -34,8 +40,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [quota, setQuota] = useState<AuditQuotaStatus | null>(null);
+  const [contact, setContact] = useState<ContactLinks | null>(null);
   const [loading, setLoading] = useState(true);
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [mongodbConfigured, setMongodbConfigured] = useState(true);
+  const [mongodbConnected, setMongodbConnected] = useState(true);
   const [pendingAuditUrl, setPendingAuditUrlState] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem('tp_pending_audit_url');
@@ -43,7 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
   });
-  const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null);
 
   const setPendingAuditUrl = useCallback((url: string | null) => {
     setPendingAuditUrlState(url);
@@ -59,16 +67,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const status = await apiFetch<HealthStatus>('/api/health');
       setHealth(status);
+      setMongodbConfigured(Boolean(status.mongodbConfigured));
+      setMongodbConnected(Boolean(status.mongodbConnected));
     } catch {
       setHealth(null);
     }
   }, []);
 
+  const refreshPublicContact = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ contact?: ContactLinks }>('/api/config/public');
+      if (res.contact) setContact(res.contact);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const refreshQuota = useCallback(async (): Promise<AuditQuotaStatus | null> => {
     try {
-      const res = await apiFetch<{ quota?: AuditQuotaStatus }>('/api/billing/subscription');
+      const res = await apiFetch<{
+        quota?: AuditQuotaStatus;
+        contact?: ContactLinks;
+      }>('/api/membership/status');
       const nextQuota = res.quota ?? null;
       setQuota(nextQuota);
+      if (res.contact) setContact(res.contact);
+      if (nextQuota) {
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                subscriptionStatus: nextQuota.subscriptionStatus,
+                subscriptionPlan: nextQuota.plan,
+                isPremium: nextQuota.isPremium,
+                accountStatus: nextQuota.accountStatus,
+              }
+            : prev
+        );
+      }
       return nextQuota;
     } catch {
       return null;
@@ -77,10 +113,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async (): Promise<User | null> => {
     try {
-      const res = await apiFetch<{ user: User }>('/api/auth/me');
-      setUser(res.user);
-      void refreshQuota();
-      return res.user;
+      const res = await apiFetch<AuthMeResponse>('/api/auth/me');
+      if (typeof res.mongodbConfigured === 'boolean') {
+        setMongodbConfigured(res.mongodbConfigured);
+      }
+      if (typeof res.mongodbConnected === 'boolean') {
+        setMongodbConnected(res.mongodbConnected);
+      }
+      if (res.contact) {
+        setContact(res.contact);
+      }
+      if (res.authenticated && res.user) {
+        setUser(res.user);
+        setQuota(res.quota ?? null);
+        return res.user;
+      }
+      setUser(null);
+      setQuota(null);
+      return null;
     } catch {
       setUser(null);
       setQuota(null);
@@ -88,79 +138,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [refreshQuota]);
+  }, []);
 
   useEffect(() => {
     void refreshHealth();
+    void refreshPublicContact();
     void refreshUser();
-  }, [refreshHealth, refreshUser]);
+  }, [refreshHealth, refreshPublicContact, refreshUser]);
 
-  const login = useCallback(
-    async (params: { email: string; password: string; rememberMe?: boolean }) => {
-      const res = await apiFetch<{ token: string; user: User }>('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(params),
-      });
-      setAuthToken(res.token);
-      setUser(res.user);
-      void refreshQuota();
-      return res.user;
-    },
-    [refreshQuota]
-  );
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await apiFetch<AuthActionResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setUser(res.user);
+    setQuota(res.quota);
+    if (res.contact) setContact(res.contact);
+    return res;
+  }, []);
 
-  const register = useCallback(
-    async (params: {
-      name: string;
-      email: string;
-      password: string;
-      confirmPassword: string;
-      acceptedTerms: boolean;
-    }) => {
-      const res = await apiFetch<{ token: string; user: User; message: string }>(
-        '/api/auth/register',
-        {
-          method: 'POST',
-          body: JSON.stringify(params),
-        }
-      );
-      setAuthToken(res.token);
-      setUser(res.user);
-      setWelcomeMessage(res.message);
-      void refreshQuota();
-      return { user: res.user, message: res.message };
-    },
-    [refreshQuota]
-  );
+  const signup = useCallback(async (fullName: string, email: string, password: string) => {
+    const res = await apiFetch<AuthActionResponse>('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ fullName, email, password }),
+    });
+    setUser(res.user);
+    setQuota(res.quota);
+    if (res.contact) setContact(res.contact);
+    return res;
+  }, []);
 
   const logout = useCallback(async () => {
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      setAuthToken(null);
-      setUser(null);
-      setQuota(null);
+    } catch {
+      // ignore network errors on logout
     }
-  }, []);
-
-  const clearWelcomeMessage = useCallback(() => setWelcomeMessage(null), []);
+    setUser(null);
+    setQuota(null);
+    void refreshPublicContact();
+  }, [refreshPublicContact]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         quota,
+        contact,
         loading,
         health,
+        mongodbConfigured,
+        mongodbConnected,
         pendingAuditUrl,
-        welcomeMessage,
         setPendingAuditUrl,
-        clearWelcomeMessage,
         refreshUser,
         refreshQuota,
         refreshHealth,
         login,
-        register,
+        signup,
         logout,
       }}
     >

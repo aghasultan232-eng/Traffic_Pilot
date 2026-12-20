@@ -1,88 +1,68 @@
 import mongoose from 'mongoose';
 import { env } from './env.ts';
 
-let connected = false;
-let lastError: string | null = null;
-let connectingPromise: Promise<boolean> | null = null;
-let lastAttemptAt = 0;
+let connectPromise: Promise<boolean> | null = null;
+let lastConnectionError: string | null = null;
 
-export async function connectDatabase(): Promise<boolean> {
+export function isMongoConfigured(): boolean {
+  return Boolean(env.mongodbUri);
+}
+
+export function isMongoConnected(): boolean {
+  return mongoose.connection.readyState === 1;
+}
+
+export function getMongoError(): string | null {
+  return lastConnectionError;
+}
+
+export async function connectMongoDB(): Promise<boolean> {
   if (!env.mongodbUri) {
-    connected = false;
-    lastError = 'MONGODB_URI is not configured in environment variables.';
-    console.warn('[Traffic Pilot DB] MONGODB_URI not configured. Persistence routes will return 503.');
+    lastConnectionError = 'MONGODB_URI is not configured in environment variables.';
     return false;
   }
 
-  if (connected && mongoose.connection.readyState === 1) {
+  if (mongoose.connection.readyState === 1) {
+    lastConnectionError = null;
     return true;
   }
 
-  if (connectingPromise) {
-    return connectingPromise;
+  if (connectPromise) {
+    return connectPromise;
   }
 
-  lastAttemptAt = Date.now();
-  connectingPromise = (async () => {
+  connectPromise = (async () => {
     try {
-      mongoose.set('strictQuery', true);
       await mongoose.connect(env.mongodbUri, {
         serverSelectionTimeoutMS: 8000,
+        socketTimeoutMS: 20000,
         maxPoolSize: 10,
-        family: 4,
       });
-      connected = true;
-      lastError = null;
-      console.log('[Traffic Pilot DB] Connected to MongoDB Atlas.');
-
-      if (mongoose.connection.listenerCount('disconnected') === 0) {
-        mongoose.connection.on('disconnected', () => {
-          connected = false;
-        });
-      }
-      if (mongoose.connection.listenerCount('reconnected') === 0) {
-        mongoose.connection.on('reconnected', () => {
-          connected = true;
-          lastError = null;
-        });
-      }
-
+      lastConnectionError = null;
+      console.log('[Traffic Pilot DB] Connected to MongoDB.');
       return true;
     } catch (err) {
-      connected = false;
-      const rawMsg = err instanceof Error ? err.message : 'Failed to connect to MongoDB Atlas';
-      if (
-        rawMsg.toLowerCase().includes('whitelist') ||
-        rawMsg.toLowerCase().includes('could not connect to any servers')
-      ) {
-        lastError =
-          'MongoDB Atlas rejected the connection. Add 0.0.0.0/0 (Allow Access from Anywhere) in MongoDB Atlas Network Access for hosted Cloud Run IPs, then retry.';
-      } else {
-        lastError = rawMsg;
-      }
-      console.warn('[Traffic Pilot DB] Connection pending:', lastError);
+      const msg = err instanceof Error ? err.message : 'Unable to connect to MongoDB.';
+      // Never log raw connection strings or credentials
+      lastConnectionError = msg.replace(/mongodb(\+srv)?:\/\/[^\s@]+@/gi, 'mongodb$1://***@');
+      console.error('[Traffic Pilot DB] MongoDB connection failed:', lastConnectionError);
       return false;
     } finally {
-      connectingPromise = null;
+      connectPromise = null;
     }
   })();
 
-  return connectingPromise;
+  return connectPromise;
 }
 
-export async function ensureDatabaseConnected(force = false): Promise<boolean> {
-  if (isDbConnected()) return true;
-  if (!env.mongodbUri) return false;
-  if (!force && Date.now() - lastAttemptAt < 10_000) {
-    return false;
+mongoose.connection.on('disconnected', () => {
+  if (env.mongodbUri) {
+    console.warn('[Traffic Pilot DB] MongoDB disconnected.');
   }
-  return connectDatabase();
-}
+});
 
-export function isDbConnected(): boolean {
-  return connected && mongoose.connection.readyState === 1;
-}
-
-export function getDbError(): string | null {
-  return lastError;
-}
+mongoose.connection.on('error', (err) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  lastConnectionError = msg.replace(/mongodb(\+srv)?:\/\/[^\s@]+@/gi, 'mongodb$1://***@');
+  console.error('[Traffic Pilot DB] MongoDB runtime error:', lastConnectionError);
+});

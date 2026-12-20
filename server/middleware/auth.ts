@@ -1,149 +1,208 @@
 import type { Request, Response, NextFunction } from 'express';
-import { ensureDatabaseConnected, isDbConnected } from '../config/db.ts';
+import jwt from 'jsonwebtoken';
 import { env } from '../config/env.ts';
-import { SessionModel, UserModel } from '../models/index.ts';
-import { hashToken } from '../utils/crypto.ts';
+import { connectMongoDB, isMongoConfigured, isMongoConnected } from '../config/db.ts';
+import { UserModel, type UserDoc, type UserSubscriptionDoc } from '../models/index.ts';
+import {
+  ensureUserSubscription,
+  isAdminEmail,
+  isSubscriptionEffectivelyPremium,
+} from '../services/access.ts';
 
-export interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    name: string;
-    email: string;
-    role: 'user' | 'admin';
-    emailVerified: boolean;
-    subscriptionPlan: 'free' | 'pro' | 'business';
-    accountStatus: string;
-    authProviders: string[];
-  };
-  sessionTokenHash?: string;
+export const AUTH_COOKIE_NAME = 'tp_auth_token';
+export const AUTH_TOKEN_TTL_SEC = 7 * 24 * 60 * 60; // 7 days
+
+interface AuthJwtPayload {
+  sub: string;
+  email: string;
+  tv: number;
+  iat?: number;
+  exp?: number;
 }
 
-export async function requireDb(_req: Request, res: Response, next: NextFunction) {
-  if (!isDbConnected()) {
-    await ensureDatabaseConnected(false);
-  }
-  if (!isDbConnected()) {
-    return res.status(503).json({
-      error:
-        'Our service is temporarily unavailable while reconnecting. Please try again in a moment.',
-      missingConfig: env.mongodbUri ? [] : ['MONGODB_URI'],
-    });
-  }
-  return next();
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
 }
 
-export async function authenticate(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) {
-  if (!isDbConnected()) {
-    await ensureDatabaseConnected(false);
-  }
-  if (!isDbConnected()) {
-    return res.status(503).json({
-      error:
-        'Our service is temporarily unavailable while reconnecting. Please try again in a moment.',
-      missingConfig: env.mongodbUri ? [] : ['MONGODB_URI'],
-    });
-  }
+export function signAuthJwt(user: Pick<UserDoc, '_id' | 'email' | 'tokenVersion'>): string {
+  return jwt.sign(
+    {
+      sub: String(user._id),
+      email: user.email,
+      tv: user.tokenVersion || 0,
+    },
+    env.jwtSecret,
+    { expiresIn: AUTH_TOKEN_TTL_SEC }
+  );
+}
 
-  let rawToken: string | undefined;
+export function setAuthCookie(req: Request, res: Response, token: string): void {
+  const secure = isSecureRequest(req);
+  res.cookie(AUTH_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? 'none' : 'lax',
+    partitioned: secure,
+    maxAge: AUTH_TOKEN_TTL_SEC * 1000,
+    path: '/',
+  });
+}
+
+export function clearAuthCookie(req: Request, res: Response): void {
+  const secure = isSecureRequest(req);
+  res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? 'none' : 'lax',
+    partitioned: secure,
+    path: '/',
+  });
+}
+
+export interface AuthRequest extends Request {
+  authUser?: UserDoc;
+  authSub?: UserSubscriptionDoc;
+  isAdmin?: boolean;
+  isPremium?: boolean;
+}
+
+export function extractAuthToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    rawToken = authHeader.slice(7).trim();
-  } else if (req.cookies?.tp_session) {
-    rawToken = String(req.cookies.tp_session);
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
   }
-
-  if (!rawToken) {
-    return res.status(401).json({ error: 'Authentication required. Please log in.' });
+  const cookieToken = req.cookies?.[AUTH_COOKIE_NAME];
+  if (typeof cookieToken === 'string' && cookieToken.trim()) {
+    return cookieToken.trim();
   }
+  return null;
+}
 
-  const tokenHash = hashToken(rawToken);
-  const session = await SessionModel.findOne({
-    tokenHash,
-    expiresAt: { $gt: new Date() },
-  }).lean();
-
-  if (!session) {
-    return res.status(401).json({ error: 'Session expired or invalid. Please log in again.' });
+export async function requireMongo(_req: Request, res: Response, next: NextFunction) {
+  if (!isMongoConfigured()) {
+    return res.status(503).json({
+      error:
+        'Database is not configured yet. Please set MONGODB_URI in your environment variables to enable accounts, audits, and admin features.',
+      code: 'MONGODB_NOT_CONFIGURED',
+    });
   }
-
-  const user = await UserModel.findById(session.userId).lean();
-  if (!user || user.accountStatus !== 'active') {
-    return res.status(401).json({ error: 'Account unavailable or suspended.' });
+  if (!isMongoConnected()) {
+    const connected = await connectMongoDB();
+    if (!connected) {
+      return res.status(503).json({
+        error:
+          'Unable to connect to MongoDB right now. Please verify your MONGODB_URI environment variable and network access.',
+        code: 'MONGODB_UNAVAILABLE',
+      });
+    }
   }
-
-  req.user = {
-    id: String(user._id),
-    name: user.name,
-    email: user.email,
-    role: user.role === 'admin' ? 'admin' : 'user',
-    emailVerified: Boolean(user.emailVerified),
-    subscriptionPlan: (user.subscriptionPlan as 'free' | 'pro' | 'business') || 'free',
-    accountStatus: user.accountStatus,
-    authProviders: Array.isArray(user.authProviders) ? user.authProviders : ['email'],
-  };
-  req.sessionTokenHash = tokenHash;
   return next();
 }
 
-export async function optionalAuthenticate(
-  req: AuthenticatedRequest,
-  _res: Response,
-  next: NextFunction
-) {
+export async function loadAuthContext(
+  req: AuthRequest
+): Promise<{ user: UserDoc; sub: UserSubscriptionDoc } | null> {
+  const token = extractAuthToken(req);
+  if (!token) return null;
+  if (!isMongoConnected()) {
+    const ok = await connectMongoDB();
+    if (!ok) return null;
+  }
   try {
-    if (!isDbConnected()) {
-      return next();
+    const decoded = jwt.verify(token, env.jwtSecret) as AuthJwtPayload;
+    if (!decoded?.sub || typeof decoded.sub !== 'string') return null;
+
+    const user = await UserModel.findById(decoded.sub);
+    if (!user) return null;
+
+    // Verify tokenVersion so logout / password reset / revoke invalidates older JWTs immediately
+    if ((user.tokenVersion || 0) !== (decoded.tv || 0)) {
+      return null;
     }
 
-    let rawToken: string | undefined;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      rawToken = authHeader.slice(7).trim();
-    } else if (req.cookies?.tp_session) {
-      rawToken = String(req.cookies.tp_session);
+    const sub = await ensureUserSubscription(user._id);
+    // Keep stored role synced with ADMIN_EMAIL strictly on the server
+    const expectedRole = isAdminEmail(user.email) ? 'admin' : 'user';
+    if (user.role !== expectedRole) {
+      user.role = expectedRole;
+      await user.save();
     }
 
-    if (!rawToken) return next();
-
-    const tokenHash = hashToken(rawToken);
-    const session = await SessionModel.findOne({
-      tokenHash,
-      expiresAt: { $gt: new Date() },
-    }).lean();
-
-    if (!session) return next();
-
-    const user = await UserModel.findById(session.userId).lean();
-    if (!user || user.accountStatus !== 'active') return next();
-
-    req.user = {
-      id: String(user._id),
-      name: user.name,
-      email: user.email,
-      role: user.role === 'admin' ? 'admin' : 'user',
-      emailVerified: Boolean(user.emailVerified),
-      subscriptionPlan: (user.subscriptionPlan as 'free' | 'pro' | 'business') || 'free',
-      accountStatus: user.accountStatus,
-      authProviders: Array.isArray(user.authProviders) ? user.authProviders : ['email'],
-    };
-    req.sessionTokenHash = tokenHash;
+    return { user, sub };
   } catch {
-    // Non-fatal for optional auth
+    return null;
   }
+}
+
+export async function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!isMongoConfigured() || !isMongoConnected()) {
+    const connected = isMongoConfigured() ? await connectMongoDB() : false;
+    if (!connected) {
+      return res.status(503).json({
+        error: !isMongoConfigured()
+          ? 'Database is not configured yet. Please set MONGODB_URI in your environment variables.'
+          : 'Unable to reach MongoDB right now. Please try again in a moment.',
+        code: 'MONGODB_UNAVAILABLE',
+      });
+    }
+  }
+
+  const ctx = await loadAuthContext(req);
+  if (!ctx) {
+    return res.status(401).json({
+      error: 'Please sign in to access your Traffic Pilot account.',
+      code: 'AUTH_REQUIRED',
+    });
+  }
+
+  if (ctx.user.accountStatus === 'suspended' || ctx.user.accountStatus === 'revoked') {
+    clearAuthCookie(req, res);
+    return res.status(403).json({
+      error:
+        ctx.user.accountStatus === 'revoked'
+          ? 'Your account access has been revoked by the administrator. Please contact support via WhatsApp or Gmail.'
+          : 'Your account is currently suspended. Please contact support via WhatsApp or Gmail.',
+      code: 'ACCOUNT_DISABLED',
+    });
+  }
+
+  req.authUser = ctx.user;
+  req.authSub = ctx.sub;
+  req.isAdmin = isAdminEmail(ctx.user.email);
+  req.isPremium = isSubscriptionEffectivelyPremium(ctx.sub);
   return next();
 }
 
-export function requireAdmin(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) {
-  if (!req.user || req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Administrator privileges required.' });
+export async function requireAdmin(req: AuthRequest, res: Response, next: NextFunction) {
+  return requireAuth(req, res, () => {
+    if (!env.adminEmail) {
+      return res.status(503).json({
+        error:
+          'ADMIN_EMAIL is not configured in environment variables. Please set ADMIN_EMAIL to enable the Admin Dashboard.',
+        code: 'ADMIN_EMAIL_NOT_CONFIGURED',
+      });
+    }
+    if (!req.authUser || !isAdminEmail(req.authUser.email)) {
+      return res.status(403).json({
+        error: 'Administrator access required.',
+        code: 'ADMIN_FORBIDDEN',
+      });
+    }
+    req.isAdmin = true;
+    return next();
+  });
+}
+
+export function requirePremium(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!req.isPremium) {
+    return res.status(403).json({
+      error:
+        'This feature requires Premium Access. Click "Get Full Access" and contact us via WhatsApp or Gmail to upgrade.',
+      code: 'PREMIUM_REQUIRED',
+    });
   }
   return next();
 }
@@ -152,38 +211,24 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
   const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
   if (safeMethods.includes(req.method)) return next();
 
-  // Stripe webhook uses raw signature verification; Apple OAuth form_post uses state + nonce cookie validation
-  if (
-    req.path === '/api/billing/webhook' ||
-    req.path === '/api/auth/apple/callback' ||
-    req.path === '/api/auth/apple/callback/'
-  ) {
-    return next();
-  }
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || '';
+  const customHeader = req.headers['x-requested-with'];
 
-  // If using cookie authentication without Bearer token, verify Origin/Host or X-Requested-With
-  const hasCookie = Boolean(req.cookies?.tp_session);
-  const hasBearer = Boolean(req.headers.authorization?.startsWith('Bearer '));
-
-  if (hasCookie && !hasBearer) {
-    const customHeader = req.headers['x-requested-with'];
-    const origin = req.headers.origin;
-    const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || '';
-
-    let originHostMatches = false;
-    if (origin && host) {
-      try {
-        const parsedOrigin = new URL(origin);
-        originHostMatches = parsedOrigin.host === host;
-      } catch {
-        originHostMatches = false;
+  if (origin && host) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.host !== host && customHeader !== 'TrafficPilot') {
+        return res.status(403).json({
+          error: 'Your security session expired. Please refresh the page and try again.',
+        });
       }
-    }
-
-    if (!originHostMatches && customHeader !== 'TrafficPilot') {
-      return res.status(403).json({
-        error: 'Your security session expired. Please refresh the page and try again.',
-      });
+    } catch {
+      if (customHeader !== 'TrafficPilot') {
+        return res.status(403).json({
+          error: 'Your security session expired. Please refresh the page and try again.',
+        });
+      }
     }
   }
 

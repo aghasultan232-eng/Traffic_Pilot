@@ -1,0 +1,64 @@
+{
+  "profile": {
+    "name": "Website Owner",
+    "email": "",
+    "createdAt": "2026-12-20T06:02:50.455Z",
+    "updatedAt": "2026-12-20T06:02:50.455Z"
+  },
+  "subscription": {
+    "_id": "workspace-sub",
+    "plan": "free",
+    "status": "trial",
+    "auditsUsedTotal": 0,
+    "auditsUsedThisMonth": 0,
+    "monthlyAuditLimit": 1,
+    "unlockedAt": null,
+    "currentPeriodEnd": "2027-12-20T06:02:50.455Z"
+  },
+  "easypaisa": {
+    "accountTitle": "",
+    "accountNumber": "",
+    "pricePkr": 5000,
+    "instructions": "Send the exact amount via Easypaisa app to the account shown below, then enter your Transaction ID (TID) and sender mobile number to activate Full Access."
+  },
+  "easypaisaPayments": [],
+  "owner": {
+    "passcodeHash": null
+  },
+  "demoSettings": {
+    "enabled": true,
+    "defaultAuditLimit": 3,
+    "maxSignupsPerIpPerDay": 3,
+    "inviteCode": ""
+  },
+  "demoUsers": [],
+  "demoSessions": [
+    {
+      "_id": "cf66535aa31111af2239a3ef",
+      "tokenHash": "47275c9bfa79e6e8812f9f6aa541e15e69d201a1152f46702536c7fa24ee054e",
+      "userId": "b9c58fbd6a6b7e250d1b37bb",
+      "createdAt": "2026-12-20T06:09:24.828Z",
+      "expiresAt": "2027-01-03T06:09:24.828Z"
+    }
+  ],
+  "websites": [],
+  "audits": [],
+  "auditFindings": [],
+  "recommendations": [],
+  "competitors": [],
+  "integrations": [],
+  "activityLogs": [
+    {
+      "_id": "8a73959dbbfe75693de34cb7",
+      "userId": "single-owner",
+      "action": "demo_user_registered",
+      "category": "owner",
+      "title": "New demo user registered: smoketest.1797746964569@gmail.com",
+      "details": "Smoke Tester received 3 free SEO audit credits.",
+      "severity": "info",
+      "read": false,
+      "createdAt": "2026-12-20T06:09:24.697Z"
+    }
+  ],
+  "contactInquiries": []
+}

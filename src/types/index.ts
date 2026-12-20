@@ -1,25 +1,47 @@
+export type AccountStatus = 'active' | 'suspended' | 'revoked';
+export type SubscriptionStatus = 'free_trial' | 'payment_pending' | 'premium';
+export type SubscriptionPlan = 'free_trial' | 'premium';
+
 export interface User {
   id: string;
+  fullName: string;
   name: string;
   email: string;
   role: 'user' | 'admin';
-  emailVerified: boolean;
-  subscriptionPlan: 'free' | 'pro' | 'business';
-  authProviders: string[];
+  accountStatus: AccountStatus;
+  subscriptionStatus: SubscriptionStatus;
+  subscriptionPlan: SubscriptionPlan;
+  isPremium: boolean;
   createdAt?: string;
+  lastLoginAt?: string | null;
+}
+
+export interface ContactLinks {
+  whatsappConfigured: boolean;
+  contactEmailConfigured: boolean;
+  whatsappUrl: string | null;
+  gmailUrl: string | null;
+  mailtoUrl: string | null;
+  whatsappNumber: string | null;
+  contactEmail: string | null;
 }
 
 export interface HealthStatus {
   ok: boolean;
-  databaseConnected: boolean;
-  databaseError: string | null;
+  mongodbConfigured: boolean;
+  mongodbConnected: boolean;
+  mongoError?: string | null;
+  missingEnvVars: string[];
+  freeTrialAuditLimit?: number;
   config: {
     mongodbConfigured: boolean;
+    mongodbConnected: boolean;
+    jwtConfigured: boolean;
+    adminEmailConfigured: boolean;
+    whatsappConfigured: boolean;
+    contactEmailConfigured: boolean;
     geminiConfigured: boolean;
     googleOAuthConfigured: boolean;
-    appleOAuthConfigured: boolean;
-    stripeConfigured: boolean;
-    stripeWebhookConfigured: boolean;
     smtpConfigured: boolean;
     pagespeedKeyConfigured: boolean;
     serperConfigured: boolean;
@@ -235,22 +257,6 @@ export interface Competitor {
   createdAt: string;
 }
 
-export interface OptimizationJob {
-  _id: string;
-  platform: 'wordpress' | 'shopify' | 'manual_export';
-  targetUrl: string;
-  targetResourceId: string;
-  fieldChanged: string;
-  previousValue: string;
-  newValue: string;
-  status: 'previewed' | 'applying' | 'verified' | 'failed' | 'rolled_back';
-  verificationDetails: string;
-  errorMessage?: string | null;
-  appliedAt?: string | null;
-  rolledBackAt?: string | null;
-  createdAt: string;
-}
-
 export interface IntegrationItem {
   _id: string;
   provider:
@@ -266,38 +272,92 @@ export interface IntegrationItem {
   lastError?: string | null;
 }
 
-export interface Subscription {
-  _id: string;
-  plan: 'free' | 'pro' | 'business';
-  status: 'active' | 'past_due' | 'canceled' | 'incomplete';
-  auditsUsedThisMonth: number;
-  monthlyAuditLimit: number;
-  currentPeriodEnd: string;
-}
-
 export interface AuditQuotaStatus {
-  plan: 'free' | 'pro' | 'business';
+  subscriptionStatus: SubscriptionStatus;
+  plan: SubscriptionPlan;
+  isPremium: boolean;
+  isExpiredPremium?: boolean;
+  accountStatus: AccountStatus;
   auditsUsed: number;
   monthlyAuditLimit: number;
+  trialAuditLimit: number;
   auditsRemaining: number;
   auditedWebsitesCount: number;
   auditedDomains: string[];
   inFlightAudits: number;
   limitReached: boolean;
   freePlanConsumed: boolean;
+  accessExpiresAt?: string | null;
+  paymentRequestedAt?: string | null;
 }
 
 export interface PlanDefinition {
-  id: 'free' | 'pro' | 'business';
+  id: SubscriptionPlan;
   name: string;
-  priceMonthly: number;
   monthlyAuditLimit: number;
   maxCrawlPages: number;
   competitorAnalysis: boolean;
   aiRecommendationsLimit: number;
   pdfExport: boolean;
-  oneClickOptimization: boolean;
   priorityProcessing: boolean;
+}
+
+export interface AdminUserRow {
+  id: string;
+  fullName: string;
+  email: string;
+  role: 'user' | 'admin';
+  accountStatus: AccountStatus;
+  subscriptionStatus: SubscriptionStatus;
+  isPremium: boolean;
+  auditsUsed: number;
+  trialAuditLimit: number;
+  auditsRemaining: number;
+  totalAuditsInDb: number;
+  auditedDomains: string[];
+  accessExpiresAt: string | null;
+  paymentRequestedAt: string | null;
+  lastPaymentChannel: string | null;
+  activatedAt: string | null;
+  revokedAt: string | null;
+  adminNote: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AdminContactRequest {
+  _id: string;
+  userId?: string | null;
+  name: string;
+  email: string;
+  category: string;
+  subject: string;
+  message: string;
+  channel: 'form' | 'whatsapp' | 'gmail';
+  status: 'new' | 'reviewed' | 'resolved';
+  createdAt: string;
+}
+
+export interface AdminOverviewData {
+  stats: {
+    totalUsers: number;
+    freeTrialUsers: number;
+    paymentPendingUsers: number;
+    premiumUsers: number;
+    suspendedOrRevokedUsers: number;
+    totalAuditsRun: number;
+  };
+  freeTrialAuditLimit: number;
+  users: AdminUserRow[];
+  recentRegistrations: AdminUserRow[];
+  contactRequests: AdminContactRequest[];
+  configStatus: {
+    mongodbConnected: boolean;
+    adminEmailConfigured: boolean;
+    whatsappConfigured: boolean;
+    contactEmailConfigured: boolean;
+    smtpConfigured: boolean;
+  };
 }
 
 export interface NotificationItem {

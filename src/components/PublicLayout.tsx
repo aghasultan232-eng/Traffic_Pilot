@@ -44,10 +44,8 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Brand logo + single-line wordmark */}
           <a
             href="/"
             onClick={(e) => handleNav(e, '/')}
@@ -57,7 +55,6 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
             <BrandLogo size="md" tone="auto" />
           </a>
 
-          {/* Zone 2: Single-line navigation links starting with Home */}
           <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
             {navLinks.map((item) => {
               const active = isNavActive(item.path);
@@ -84,7 +81,6 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
             })}
           </nav>
 
-          {/* Zone 3: Theme toggle + 1 primary action */}
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
@@ -95,13 +91,45 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate(user ? '/dashboard' : '/login')}
-              className="hidden md:inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            >
-              {user ? 'Dashboard' : 'Log In'}
-            </button>
+
+            {user ? (
+              <>
+                {user.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/admin')}
+                    className="hidden md:inline-flex items-center justify-center px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Admin
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/dashboard')}
+                  className="hidden md:inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Open Dashboard
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/login')}
+                  className="hidden md:inline-flex items-center justify-center px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/signup')}
+                  className="hidden md:inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Get Started
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               aria-label="Toggle navigation menu"
@@ -140,28 +168,55 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
                   </a>
                 );
               })}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    onNavigate(user ? '/dashboard' : '/login');
-                  }}
-                  className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 rounded-lg cursor-pointer"
-                >
-                  {user ? 'Open Dashboard' : 'Log In'}
-                </button>
-                {!user && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      onNavigate('/signup');
-                    }}
-                    className="w-full py-2.5 px-4 text-sm font-semibold text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer"
-                  >
-                    Sign Up
-                  </button>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                {user ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        onNavigate('/dashboard');
+                      }}
+                      className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 rounded-lg cursor-pointer"
+                    >
+                      Open Dashboard
+                    </button>
+                    {user.role === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileOpen(false);
+                          onNavigate('/admin');
+                        }}
+                        className="w-full py-2.5 px-4 text-sm font-semibold text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer"
+                      >
+                        Admin Dashboard
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        onNavigate('/login');
+                      }}
+                      className="w-full py-2.5 px-4 text-sm font-semibold text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer"
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        onNavigate('/signup');
+                      }}
+                      className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 rounded-lg cursor-pointer"
+                    >
+                      Get Started Free
+                    </button>
+                  </>
                 )}
               </div>
             </motion.div>
@@ -183,7 +238,6 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
         </AnimatePresence>
       </main>
 
-      {/* Quiet Editorial Footer */}
       <footer className="bg-slate-950 text-slate-300 border-t border-slate-800">
         <div className="max-w-7xl mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-1 space-y-3">
@@ -191,8 +245,8 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
               <BrandLogo size="md" tone="dark" />
             </div>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Find What&apos;s Holding Your Website Back. Built for US online businesses seeking
-              measurable organic search growth.
+              Find out why your website isn&apos;t ranking on Google. Start with a free trial
+              account and contact our administrator via WhatsApp or Gmail for Premium Access.
             </p>
           </div>
 
@@ -223,26 +277,26 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
           </div>
 
           <div>
-            <h3 className="text-sm font-semibold text-white mb-3">Company</h3>
+            <h3 className="text-sm font-semibold text-white mb-3">Account</h3>
             <ul className="space-y-2 text-sm text-slate-400">
               <li>
-                <a href="/about" onClick={(e) => handleNav(e, '/about')} className="hover:text-white">
-                  About Us
+                <a href="/login" onClick={(e) => handleNav(e, '/login')} className="hover:text-white">
+                  Sign In
+                </a>
+              </li>
+              <li>
+                <a href="/signup" onClick={(e) => handleNav(e, '/signup')} className="hover:text-white">
+                  Sign Up
+                </a>
+              </li>
+              <li>
+                <a href="/dashboard/billing" onClick={(e) => handleNav(e, '/dashboard/billing')} className="hover:text-white">
+                  Upgrade Membership
                 </a>
               </li>
               <li>
                 <a href="/contact" onClick={(e) => handleNav(e, '/contact')} className="hover:text-white">
                   Contact Support
-                </a>
-              </li>
-              <li>
-                <a href="/login" onClick={(e) => handleNav(e, '/login')} className="hover:text-white">
-                  Customer Login
-                </a>
-              </li>
-              <li>
-                <a href="/signup" onClick={(e) => handleNav(e, '/signup')} className="hover:text-white">
-                  Create Account
                 </a>
               </li>
             </ul>
@@ -261,14 +315,24 @@ export function PublicLayout({ currentPath, onNavigate, children }: PublicLayout
                   Terms of Service
                 </a>
               </li>
+              <li>
+                <a href="/about" onClick={(e) => handleNav(e, '/about')} className="hover:text-white">
+                  About Us
+                </a>
+              </li>
+              <li>
+                <a href="/admin" onClick={(e) => handleNav(e, '/admin')} className="hover:text-white text-slate-500">
+                  Admin Dashboard
+                </a>
+              </li>
             </ul>
           </div>
         </div>
 
         <div className="border-t border-slate-800/80">
           <div className="max-w-7xl mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-            <span>&copy; {new Date().getFullYear()} Traffic Pilot Inc. All rights reserved.</span>
-            <span>United States · Website Auditing &amp; Growth Intelligence</span>
+            <span>&copy; {new Date().getFullYear()} Traffic Pilot. All rights reserved.</span>
+            <span>Website Ranking Diagnostics &amp; Growth Intelligence</span>
           </div>
         </div>
       </footer>

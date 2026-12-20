@@ -289,7 +289,7 @@ export function CompetitorsPage({ onNavigate }: Props) {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isFreePlan = Boolean((quota && quota.plan === 'free') || requiresPaidPlan);
+  const isFreePlan = Boolean(!quota?.isPremium || requiresPaidPlan);
 
   const loadCompetitors = async () => {
     setLoading(true);
@@ -343,12 +343,12 @@ export function CompetitorsPage({ onNavigate }: Props) {
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-10 text-center max-w-2xl mx-auto mt-4 space-y-4">
         <Lock className="w-10 h-10 text-slate-700 dark:text-slate-300 mx-auto" />
         <h1 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-          Competitor Analysis Is Available on Paid Plans
+          Competitor Analysis Unlocks with Premium Access
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-          Free plan accounts can check read-only website diagnostic and traffic reports on any public
-          URL without showing competitors. Upgrade to Pro or Business to unlock automatic
-          10-competitor discovery and custom competitor benchmarking.
+          Free trial audits include the diagnostic report only. Request Premium Access and contact
+          our administrator via WhatsApp or Gmail to discover up to 10 competing domains, content
+          topics, and keyword gaps.
         </p>
         <div className="pt-2 flex flex-wrap justify-center gap-3">
           <button
@@ -357,7 +357,7 @@ export function CompetitorsPage({ onNavigate }: Props) {
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
           >
             <CreditCard className="w-4 h-4" />
-            <span>Upgrade to Paid Plan</span>
+            <span>Get Full Access</span>
           </button>
           <button
             type="button"

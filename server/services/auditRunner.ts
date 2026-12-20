@@ -1,15 +1,16 @@
-import { DEFAULT_PLANS } from '../config/env.ts';
+import crypto from 'crypto';
+import { getDefaultPlans } from '../config/env.ts';
 import {
-  ActivityLogModel,
-  AuditFindingModel,
-  AuditModel,
+  AuditHistoryModel,
   CompetitorModel,
-  PlanConfigModel,
-  RecommendationModel,
-  SubscriptionModel,
   UserModel,
+  UserSubscriptionModel,
   WebsiteModel,
 } from '../models/index.ts';
+import {
+  addUserNotification,
+  isSubscriptionEffectivelyPremium,
+} from './access.ts';
 import {
   checkAvailabilityAndCrawlHomepage,
   crawlRemainingPagesAndChecks,
@@ -40,6 +41,10 @@ export function requestAuditCancel(auditId: string): void {
   activeAuditJobs.delete(auditId);
 }
 
+function genId(): string {
+  return crypto.randomBytes(12).toString('hex');
+}
+
 const AUDIT_STEPS = [
   'Checking website availability',
   'Crawling website pages',
@@ -68,7 +73,7 @@ async function updateStep(
   status: 'running' | 'completed' | 'failed',
   detail = ''
 ) {
-  await AuditModel.updateOne(
+  await AuditHistoryModel.updateOne(
     { _id: auditId, 'steps.step': stepNumber },
     {
       $set: {
@@ -77,7 +82,7 @@ async function updateStep(
         'steps.$.detail': detail,
       },
     }
-  );
+  ).catch(() => null);
 }
 
 function buildRuleBasedFallbackRecommendations(
@@ -94,7 +99,7 @@ function buildRuleBasedFallbackRecommendations(
       title: f.title,
       problemDescription: f.description,
       whyItMatters:
-        'Resolving technical and on-page search friction helps search engines crawl, understand, and surface your pages for high-intent US buyers.',
+        'Resolving technical and on-page search friction helps Google crawl, understand, and rank your pages for people searching for your business.',
       affectedUrl: f.affectedUrl || homepageUrl,
       severity: f.severity,
       priority:
@@ -184,22 +189,24 @@ function normalizeRecommendation(
 
   return {
     title: String(rec.title || 'SEO Optimization Opportunity').trim().slice(0, 240),
-    problemDescription:
-      String(rec.problemDescription || 'Detected an on-page or technical optimization opportunity.').trim(),
-    whyItMatters:
-      String(
-        rec.whyItMatters ||
-          'Improving crawl clarity and relevance helps search engines rank your pages for qualified traffic.'
-      ).trim(),
+    problemDescription: String(
+      rec.problemDescription || 'Detected an on-page or technical optimization opportunity.'
+    ).trim(),
+    whyItMatters: String(
+      rec.whyItMatters ||
+        'Improving crawl clarity and relevance helps Google rank your pages for qualified traffic.'
+    ).trim(),
     affectedUrl: String(rec.affectedUrl || fallbackUrl).trim() || fallbackUrl,
     severity,
     priority,
-    suggestedSolution:
-      String(rec.suggestedSolution || 'Review the affected page and apply the recommended update.').trim(),
+    suggestedSolution: String(
+      rec.suggestedSolution || 'Review the affected page and apply the recommended update.'
+    ).trim(),
     currentValue: String(rec.currentValue || ''),
     suggestedValue: String(rec.suggestedValue || ''),
-    expectedBenefit:
-      String(rec.expectedBenefit || 'Supports stronger organic visibility and click-through performance.').trim(),
+    expectedBenefit: String(
+      rec.expectedBenefit || 'Supports stronger organic visibility and click-through performance.'
+    ).trim(),
     difficulty,
     estimatedEffort: String(rec.estimatedEffort || '15 minutes').trim() || '15 minutes',
     technicalRequirements:
@@ -224,23 +231,25 @@ function throwIfCancelled(auditId: string) {
 
 export async function runAuditJob(params: {
   auditId: string;
-  userId: string;
   websiteId: string;
   targetUrl: string;
+  userId: string;
 }) {
-  const { auditId, userId, websiteId, targetUrl } = params;
+  const { auditId, websiteId, targetUrl, userId } = params;
   activeAuditJobs.add(auditId);
 
   try {
-    await AuditModel.updateOne({ _id: auditId }, { $set: { auditStatus: 'running' } });
+    await AuditHistoryModel.updateOne(
+      { _id: auditId, userId },
+      { $set: { auditStatus: 'running' } }
+    );
 
-    const user = await UserModel.findById(userId).lean();
-    const planKey = (user?.subscriptionPlan as 'free' | 'pro' | 'business') || 'free';
-    const isPaidPlan = planKey !== 'free';
-    const customPlan = await PlanConfigModel.findOne({ planId: planKey }).lean();
-    const planLimits = customPlan || DEFAULT_PLANS[planKey];
+    const sub = await UserSubscriptionModel.findOne({ userId });
+    const isPaidPlan = Boolean(sub && isSubscriptionEffectivelyPremium(sub));
+    const planKey = isPaidPlan ? 'premium' : 'free_trial';
+    const planLimits = getDefaultPlans()[planKey];
 
-    // Step 1: Checking website availability
+    // Step 1
     await updateStep(auditId, 1, 'running', `Connecting to ${targetUrl}`);
     const avail = await checkAvailabilityAndCrawlHomepage(targetUrl);
     await updateStep(
@@ -250,7 +259,7 @@ export async function runAuditJob(params: {
       `HTTP ${avail.homeRes.status} · ${avail.homeRes.ttfbMs} ms TTFB`
     );
 
-    // Step 2: Crawling website pages
+    // Step 2
     await updateStep(auditId, 2, 'running', `Crawling up to ${planLimits.maxCrawlPages} pages`);
     const crawlSub = await crawlRemainingPagesAndChecks({
       origin: avail.origin,
@@ -264,7 +273,7 @@ export async function runAuditJob(params: {
       `Crawled ${crawlSub.pages.length} page(s) · ${crawlSub.brokenLinks.length} broken link(s)`
     );
 
-    // Step 3: Analyzing SEO structure
+    // Step 3
     await updateStep(auditId, 3, 'running', 'Inspecting titles, headings, canonicals, and schema');
     const totalImages = crawlSub.pages.reduce((s, p) => s + p.totalImages, 0);
     const missingAltImages = crawlSub.pages.reduce((s, p) => s + p.imagesWithoutAlt, 0);
@@ -275,7 +284,7 @@ export async function runAuditJob(params: {
       `${crawlSub.duplicateTitles.length} duplicate titles · ${missingAltImages}/${totalImages} images missing alt`
     );
 
-    // Step 4: Checking page performance
+    // Step 4
     await updateStep(auditId, 4, 'running', 'Querying PageSpeed Insights & Core Web Vitals');
     const psi = await runPageSpeedChecks(avail.homeRes.finalUrl);
     await updateStep(
@@ -307,14 +316,14 @@ export async function runAuditJob(params: {
       pageSpeedDesktop: psi.desktop,
     };
 
-    // Step 5: Analyzing content quality
+    // Step 5
     await updateStep(auditId, 5, 'running', 'Evaluating content depth and search intent');
     const avgWords = Math.round(
       crawlSub.pages.reduce((s, p) => s + p.wordCount, 0) / Math.max(1, crawlSub.pages.length)
     );
     await updateStep(auditId, 5, 'completed', `Average ${avgWords} words across crawled pages`);
 
-    // Step 6: Checking mobile usability
+    // Step 6
     await updateStep(auditId, 6, 'running', 'Checking viewport configuration and mobile scores');
     await updateStep(
       auditId,
@@ -327,7 +336,7 @@ export async function runAuditJob(params: {
 
     throwIfCancelled(auditId);
 
-    // Step 7: Keyword & search intent signals (Paid plans only)
+    // Step 7: Keyword & search intent signals (Premium only)
     await updateStep(auditId, 7, 'running', 'Inspecting on-page keyword & topic signals');
     let aiResult: Awaited<ReturnType<typeof generateAuditAiRecommendations>> = {
       available: false,
@@ -370,14 +379,16 @@ export async function runAuditJob(params: {
         auditId,
         7,
         'completed',
-        'Recorded page diagnostics (AI insights available on Paid plans)'
+        'Locked — Upgrade to Premium Access for AI keyword insights'
       );
     }
 
     throwIfCancelled(auditId);
 
-    // Step 8: Analyzing top 10 competitors (Paid plans only)
-    let competitorList: Awaited<ReturnType<typeof discoverCompetitorsWithSearchGrounding>>['competitors'] = [];
+    // Step 8: Competitors (Premium only)
+    let competitorList: Awaited<
+      ReturnType<typeof discoverCompetitorsWithSearchGrounding>
+    >['competitors'] = [];
     if (isPaidPlan) {
       await updateStep(auditId, 8, 'running', `Identifying 10 competitors for ${fullCrawl.domain}`);
       const compRes = await discoverCompetitorsWithSearchGrounding({
@@ -396,13 +407,13 @@ export async function runAuditJob(params: {
         auditId,
         8,
         'completed',
-        'Skipped — Competitor analysis is available on Paid plans (Pro & Business)'
+        'Locked — Upgrade to Premium Access for competitor analysis'
       );
     }
 
     throwIfCancelled(auditId);
 
-    // Step 9: Generating AI recommendations (Paid plans only)
+    // Step 9: AI recommendations (Premium only)
     let combinedRecs: Array<ReturnType<typeof normalizeRecommendation>> = [];
     if (isPaidPlan) {
       await updateStep(auditId, 9, 'running', 'Synthesizing prioritized AI recommendations');
@@ -412,7 +423,6 @@ export async function runAuditJob(params: {
         avail.homepage.title,
         avail.homepage.metaDescription
       );
-
       const rawCombinedRecs = [
         ...aiResult.recommendations.slice(0, planLimits.aiRecommendationsLimit).map((r) => ({
           ...r,
@@ -421,7 +431,6 @@ export async function runAuditJob(params: {
         ...(aiResult.available && aiResult.recommendations.length > 0 ? [] : ruleRecs),
       ];
       combinedRecs = rawCombinedRecs.map((r) => normalizeRecommendation(r, avail.homepage.url));
-
       await updateStep(
         auditId,
         9,
@@ -435,34 +444,38 @@ export async function runAuditJob(params: {
         auditId,
         9,
         'completed',
-        'Skipped — AI recommendations are available on Paid plans (Pro & Business)'
+        'Locked — Free trial includes the diagnostic report only'
       );
     }
 
-    // Step 10: Preparing final report & persisting all collections
+    // Step 10: Persist findings, recommendations, competitors & completed audit in MongoDB
     await updateStep(auditId, 10, 'running', 'Saving audit report and findings');
+    const criticalCount = scoreResult.findings.filter((f) => f.severity === 'critical').length;
+    const nowIso = new Date().toISOString();
 
-    if (scoreResult.findings.length > 0) {
-      await AuditFindingModel.insertMany(
-        scoreResult.findings.map((f) => ({
-          userId,
-          auditId,
-          websiteId,
-          ...f,
-        }))
-      );
-    }
+    const storedFindings = scoreResult.findings.map((f) => ({
+      _id: genId(),
+      category: f.category,
+      severity: f.severity,
+      title: f.title,
+      description: f.description,
+      affectedUrl: f.affectedUrl || avail.homepage.url,
+      evidence: f.evidence || '',
+      measurementType: f.measurementType,
+      scoreImpact: f.scoreImpact || 0,
+      createdAt: nowIso,
+    }));
 
-    if (isPaidPlan && combinedRecs.length > 0) {
-      await RecommendationModel.insertMany(
-        combinedRecs.map((r) => ({
-          userId,
+    const storedRecs = isPaidPlan
+      ? combinedRecs.map((r) => ({
+          _id: genId(),
           auditId,
-          websiteId,
           ...r,
+          status: 'open' as const,
+          createdAt: nowIso,
+          updatedAt: nowIso,
         }))
-      );
-    }
+      : [];
 
     if (isPaidPlan && competitorList.length > 0) {
       await CompetitorModel.deleteMany({ userId, websiteId, source: 'search_grounded' });
@@ -471,17 +484,23 @@ export async function runAuditJob(params: {
           userId,
           websiteId,
           auditId,
-          ...c,
+          domain: c.domain,
           source: 'search_grounded',
+          estimatedOrganicTraffic: c.estimatedOrganicTraffic,
+          rankingKeywordsEstimate: c.rankingKeywordsEstimate,
+          topPages: c.topPages,
+          contentTopics: c.contentTopics,
+          keywordGaps: c.keywordGaps,
+          backlinkOpportunities: c.backlinkOpportunities,
+          strategyComparison: c.strategyComparison,
+          publicSnapshot: null,
           isEstimate: true,
         }))
       );
     }
 
-    const criticalCount = scoreResult.findings.filter((f) => f.severity === 'critical').length;
-
-    await AuditModel.updateOne(
-      { _id: auditId },
+    await AuditHistoryModel.updateOne(
+      { _id: auditId, userId },
       {
         $set: {
           overallScore: scoreResult.overallScore,
@@ -564,9 +583,11 @@ export async function runAuditJob(params: {
             mobile: psi.mobile,
             desktop: psi.desktop,
           },
-          findingsCount: scoreResult.findings.length,
+          findings: storedFindings,
+          recommendations: storedRecs,
+          findingsCount: storedFindings.length,
           criticalCount,
-          recommendationsCount: combinedRecs.length,
+          recommendationsCount: storedRecs.length,
           competitorData: isPaidPlan ? competitorList : [],
           aiAnalysisStatus: isPaidPlan
             ? aiResult.available
@@ -578,32 +599,37 @@ export async function runAuditJob(params: {
                 )
             : 'locked_free_plan',
           auditStatus: 'completed',
+          isTrialAudit: !isPaidPlan,
         },
       }
     );
 
     await WebsiteModel.updateOne(
-      { _id: websiteId },
+      { _id: websiteId, userId },
       { $set: { websiteName: avail.homepage.title || fullCrawl.domain } }
     );
 
-    await SubscriptionModel.updateOne(
+    // Atomically increment completed audit usage in UserSubscriptions
+    await UserSubscriptionModel.updateOne(
       { userId },
-      { $inc: { auditsUsedThisMonth: 1 } }
+      { $inc: { auditsUsed: 1 } }
     );
 
-    await ActivityLogModel.create({
+    await addUserNotification({
       userId,
       action: 'audit_completed',
       category: 'audit',
       title: `Audit completed for ${fullCrawl.domain}`,
-      details: `Score: ${scoreResult.overallScore}/100 (${scoreResult.scoreLabel}) · ${criticalCount} critical issue(s) · ${competitorList.length} competitors`,
+      details: `Score: ${scoreResult.overallScore}/100 (${scoreResult.scoreLabel}) · ${criticalCount} critical issue(s)${
+        isPaidPlan ? ` · ${competitorList.length} competitors` : ' · Free trial report'
+      }`,
       severity: criticalCount > 0 ? 'warning' : 'success',
     });
 
-    if (user?.email) {
+    const userDoc = await UserModel.findById(userId).select('email').lean();
+    if (userDoc?.email) {
       void sendAuditCompleteEmail(
-        user.email,
+        userDoc.email,
         fullCrawl.domain,
         scoreResult.overallScore,
         criticalCount
@@ -624,20 +650,17 @@ export async function runAuditJob(params: {
             'We were unable to finish auditing this website. Please verify the site is online and try again.',
             'audit'
           );
-    await AuditModel.updateOne(
-      { _id: auditId },
-      {
-        $set: {
-          auditStatus: 'failed',
-          errorMessage: friendlyMessage,
-        },
-      }
-    );
-    await ActivityLogModel.create({
+    await AuditHistoryModel.updateOne(
+      { _id: auditId, userId },
+      { $set: { auditStatus: 'failed', errorMessage: friendlyMessage } }
+    ).catch(() => null);
+    await addUserNotification({
       userId,
       action: err instanceof AuditCancelledError ? 'audit_cancelled' : 'audit_failed',
       category: 'audit',
-      title: err instanceof AuditCancelledError ? `Audit cancelled for ${targetUrl}` : `Audit failed for ${targetUrl}`,
+      title: err instanceof AuditCancelledError
+        ? `Audit cancelled for ${targetUrl}`
+        : `Audit failed for ${targetUrl}`,
       details: friendlyMessage,
       severity: 'error',
     });
@@ -647,33 +670,41 @@ export async function runAuditJob(params: {
   }
 }
 
-export async function generateRecommendationsForVerifiedAudit(params: {
+export async function generateRecommendationsForAudit(params: {
   auditId: string;
   userId: string;
 }) {
   const { auditId, userId } = params;
-  const audit = await AuditModel.findOne({ _id: auditId, userId }).lean();
+  const audit = await AuditHistoryModel.findOne({ _id: auditId, userId });
   if (!audit) throw new Error('Audit not found.');
   if (audit.auditStatus !== 'completed') {
     throw new Error('Audit must be completed before generating recommendations.');
   }
 
-  const user = await UserModel.findById(userId).lean();
-  const planKey = (user?.subscriptionPlan as 'free' | 'pro' | 'business') || 'free';
-  if (planKey === 'free') {
-    throw new Error('AI recommendations and competitor analysis require a Paid plan (Pro or Business).');
+  const sub = await UserSubscriptionModel.findOne({ userId });
+  if (!sub || !isSubscriptionEffectivelyPremium(sub)) {
+    throw new Error(
+      'AI recommendations and competitor analysis require Premium Access. Click "Get Full Access" to contact us via WhatsApp or Gmail.'
+    );
   }
 
-  const customPlan = await PlanConfigModel.findOne({ planId: planKey }).lean();
-  const planLimits = customPlan || DEFAULT_PLANS[planKey];
-
-  const existingRecs = await RecommendationModel.find({ auditId: audit._id, userId }).lean();
+  const planLimits = getDefaultPlans().premium;
+  const existingRecs = Array.isArray(audit.recommendations) ? audit.recommendations : [];
   const existingCompetitors = Array.isArray(audit.competitorData) ? audit.competitorData : [];
   if (existingRecs.length > 0 && existingCompetitors.length > 0) {
-    return { audit, recommendations: existingRecs };
+    return { audit: audit.toObject(), recommendations: existingRecs };
   }
 
-  const findings = await AuditFindingModel.find({ auditId: audit._id, userId }).lean();
+  const findings = (Array.isArray(audit.findings) ? audit.findings : []) as Array<{
+    category: ComputedFinding['category'];
+    severity: ComputedFinding['severity'];
+    title: string;
+    description: string;
+    affectedUrl?: string;
+    evidence?: string;
+    measurementType: ComputedFinding['measurementType'];
+    scoreImpact?: number;
+  }>;
   const seoMetrics = (audit.seoMetrics || {}) as {
     homepageTitle?: string;
     homepageMetaDescription?: string;
@@ -681,18 +712,18 @@ export async function generateRecommendationsForVerifiedAudit(params: {
   };
   const contentMetrics = (audit.contentMetrics || {}) as { homepageWordCount?: number };
   const crawlPages =
-    ((audit.crawlSummary as { pages?: Array<{
-      url: string;
-      title?: string;
-      metaDescription?: string;
-      h1Primary?: string;
-      wordCount?: number;
-      imagesWithoutAlt?: number;
-    }> })?.pages || []);
+    ((audit.crawlSummary as {
+      pages?: Array<{
+        url: string;
+        title?: string;
+        metaDescription?: string;
+        h1Primary?: string;
+        wordCount?: number;
+        imagesWithoutAlt?: number;
+      }>;
+    })?.pages || []);
 
-  let competitorList: Array<Record<string, unknown>> = existingCompetitors as Array<
-    Record<string, unknown>
-  >;
+  let competitorList = existingCompetitors;
   if (competitorList.length === 0) {
     const compRes = await discoverCompetitorsWithSearchGrounding({
       domain: audit.domain,
@@ -700,9 +731,7 @@ export async function generateRecommendationsForVerifiedAudit(params: {
       homepageTextSnippet: seoMetrics.homepageMetaDescription || seoMetrics.homepageTitle || '',
       topHeadings: seoMetrics.h1Primary ? [seoMetrics.h1Primary] : [],
     });
-    competitorList = compRes.competitors.slice(0, 10) as unknown as Array<
-      Record<string, unknown>
-    >;
+    competitorList = compRes.competitors.slice(0, 10);
     if (competitorList.length > 0) {
       await CompetitorModel.deleteMany({
         userId,
@@ -710,25 +739,36 @@ export async function generateRecommendationsForVerifiedAudit(params: {
         source: 'search_grounded',
       });
       await CompetitorModel.insertMany(
-        competitorList.map((c) => ({
-          userId,
-          websiteId: audit.websiteId,
-          auditId: audit._id,
-          ...c,
-          source: 'search_grounded',
-          isEstimate: true,
-        }))
+        competitorList.map((c: unknown) => {
+          const item = c as Record<string, unknown>;
+          return {
+            userId,
+            websiteId: audit.websiteId,
+            auditId: audit._id,
+            domain: String(item.domain || ''),
+            source: 'search_grounded',
+            estimatedOrganicTraffic: String(item.estimatedOrganicTraffic || 'N/A'),
+            rankingKeywordsEstimate: String(item.rankingKeywordsEstimate || 'N/A'),
+            topPages: Array.isArray(item.topPages) ? item.topPages : [],
+            contentTopics: Array.isArray(item.contentTopics) ? item.contentTopics : [],
+            keywordGaps: Array.isArray(item.keywordGaps) ? item.keywordGaps : [],
+            backlinkOpportunities: Array.isArray(item.backlinkOpportunities)
+              ? item.backlinkOpportunities
+              : [],
+            strategyComparison: String(item.strategyComparison || ''),
+            publicSnapshot: null,
+            isEstimate: true,
+          };
+        })
       );
     }
   }
 
   if (existingRecs.length > 0) {
-    const updatedAudit = await AuditModel.findOneAndUpdate(
-      { _id: audit._id },
-      { $set: { competitorData: competitorList } },
-      { new: true }
-    ).lean();
-    return { audit: updatedAudit || audit, recommendations: existingRecs };
+    audit.competitorData = competitorList;
+    audit.markModified('competitorData');
+    await audit.save();
+    return { audit: audit.toObject(), recommendations: existingRecs };
   }
 
   const aiResult = await generateAuditAiRecommendations({
@@ -753,13 +793,13 @@ export async function generateRecommendationsForVerifiedAudit(params: {
   });
 
   const computedFindings: ComputedFinding[] = findings.map((f) => ({
-    category: f.category as ComputedFinding['category'],
-    severity: f.severity as ComputedFinding['severity'],
+    category: f.category,
+    severity: f.severity,
     title: f.title,
     description: f.description,
     affectedUrl: f.affectedUrl || audit.url,
     evidence: f.evidence || '',
-    measurementType: f.measurementType as ComputedFinding['measurementType'],
+    measurementType: f.measurementType,
     scoreImpact: f.scoreImpact || 0,
   }));
 
@@ -777,38 +817,34 @@ export async function generateRecommendationsForVerifiedAudit(params: {
     })),
     ...(aiResult.available && aiResult.recommendations.length > 0 ? [] : ruleRecs),
   ];
-  const combinedRecs = rawCombinedRecs.map((r) => normalizeRecommendation(r, audit.url));
+  const nowIso = new Date().toISOString();
+  const createdRecs = rawCombinedRecs.map((r) => ({
+    _id: genId(),
+    auditId: String(audit._id),
+    ...normalizeRecommendation(r, audit.url),
+    status: 'open' as const,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  }));
 
-  const inserted =
-    combinedRecs.length > 0
-      ? await RecommendationModel.insertMany(
-          combinedRecs.map((r) => ({
-            userId,
-            auditId: audit._id,
-            websiteId: audit.websiteId,
-            ...r,
-          }))
-        )
-      : [];
-
-  const updatedAudit = await AuditModel.findOneAndUpdate(
-    { _id: audit._id },
-    {
-      $set: {
-        recommendationsCount: inserted.length,
-        competitorData: competitorList,
-        aiAnalysisStatus: aiResult.available
-          ? 'completed'
-          : toUserFriendlyError(
-              aiResult.reason,
-              'AI recommendations are temporarily unavailable.',
-              'audit'
-            ),
-        'organicOpportunities.keywordOpportunities': aiResult.keywordOpportunities,
-      },
-    },
-    { new: true }
-  ).lean();
+  audit.recommendations = createdRecs;
+  audit.recommendationsCount = createdRecs.length;
+  audit.competitorData = competitorList;
+  audit.aiAnalysisStatus = aiResult.available
+    ? 'completed'
+    : toUserFriendlyError(
+        aiResult.reason,
+        'AI recommendations are temporarily unavailable.',
+        'audit'
+      );
+  audit.organicOpportunities = {
+    ...((audit.organicOpportunities as Record<string, unknown>) || {}),
+    keywordOpportunities: aiResult.keywordOpportunities,
+  };
+  audit.markModified('recommendations');
+  audit.markModified('competitorData');
+  audit.markModified('organicOpportunities');
+  await audit.save();
 
   await updateStep(
     String(audit._id),
@@ -818,18 +854,14 @@ export async function generateRecommendationsForVerifiedAudit(params: {
       ? `Identified ${competitorList.length} relevant competitors`
       : 'Competitor lookup unavailable'
   );
-
   await updateStep(
     String(audit._id),
     9,
     'completed',
     aiResult.available && aiResult.recommendations.length > 0
-      ? `Generated ${inserted.length} AI-backed recommendations`
-      : `Generated ${inserted.length} diagnostic recommendations`
+      ? `Generated ${createdRecs.length} AI-backed recommendations`
+      : `Generated ${createdRecs.length} diagnostic recommendations`
   );
 
-  return {
-    audit: updatedAudit || audit,
-    recommendations: inserted,
-  };
+  return { audit: audit.toObject(), recommendations: createdRecs };
 }

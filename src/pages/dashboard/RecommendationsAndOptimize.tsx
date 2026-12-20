@@ -33,7 +33,7 @@ export function RecommendationsPage({ onNavigate }: Props) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const isPaidPlan = Boolean(quota && quota.plan !== 'free');
+  const isPaidPlan = Boolean(quota?.isPremium);
 
   const loadData = async () => {
     setLoading(true);
@@ -122,20 +122,20 @@ export function RecommendationsPage({ onNavigate }: Props) {
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-10 text-center max-w-2xl mx-auto mt-4 space-y-4">
         <Lock className="w-10 h-10 text-slate-700 dark:text-slate-300 mx-auto" />
         <h1 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-          AI Recommendations Are Available on Paid Plans
+          AI Recommendations Unlock with Premium Access
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
           {website ? (
             <>
-              Your Free plan lets you run read-only diagnostic and traffic reports for{' '}
-              <span className="font-mono font-semibold">{website.domain}</span> or any other public
-              URL without modifying the website. Upgrade to Pro or Business to unlock step-by-step
-              AI recommendations and competitor analysis.
+              Free trial audits show the diagnostic report for{' '}
+              <span className="font-mono font-semibold">{website.domain}</span> only. Request
+              Premium Access and contact our administrator via WhatsApp or Gmail to unlock
+              step-by-step AI recommendations, 10-competitor analysis, and PDF report exports.
             </>
           ) : (
             <>
-              Free plan accounts include read-only technical, SEO, performance, and traffic reports.
-              Upgrade to Pro or Business to unlock AI recommendations and competitor intelligence.
+              Free trial audits include the diagnostic report only. Request Premium Access via
+              WhatsApp or Gmail for AI recommendations, competitor intelligence, and PDF exports.
             </>
           )}
         </p>
@@ -146,7 +146,7 @@ export function RecommendationsPage({ onNavigate }: Props) {
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
           >
             <CreditCard className="w-4 h-4" />
-            <span>Upgrade to Paid Plan</span>
+            <span>Get Full Access</span>
           </button>
           <button
             type="button"

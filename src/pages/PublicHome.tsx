@@ -7,66 +7,63 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CreditCard,
   Globe,
   Layers,
   Lock,
   Search,
   ShieldCheck,
+  Wallet,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { extractDomainFromInput } from '../lib/api';
 import { EASE_OUT_EXPO, RevealSection, StaggerCard, StaggerGrid } from '../components/MotionPrimitives';
+import { ContactButtons } from '../components/ContactButtons';
 
 interface PublicHomeProps {
   onNavigate: (path: string) => void;
 }
 
-const FAQS = [
-  {
-    q: 'Why do I need an account before viewing my full website audit?',
-    a: 'Traffic Pilot runs real multi-page crawls, queries PageSpeed and search intelligence APIs, and saves your site reports and audit history in your private workspace. Creating an account keeps your diagnostics isolated and protected.',
-  },
-  {
-    q: 'Does Traffic Pilot guess my website traffic numbers?',
-    a: 'No. We strictly separate directly measured technical and on-page metrics from third-party competitor estimates. Live visitor, click, and impression metrics are only shown after you authorize Google Search Console or Google Analytics 4 via official OAuth.',
-  },
-  {
-    q: 'Can Traffic Pilot modify my website?',
-    a: 'Never. Traffic Pilot is strictly a read-only diagnostic and recommendations tool. It never connects to edit your CMS or alter your website—it provides clear reports, 10-competitor analysis, and copy-ready guidance for you to follow safely.',
-  },
-  {
-    q: 'What if my site is built on WordPress, Shopify, Webflow, or custom code?',
-    a: 'The crawler, scoring engine, 10-competitor discovery, and AI recommendations work on any publicly accessible website. On Paid plans (Pro and Business), Traffic Pilot generates copy-ready HTML, metadata, and step-by-step instructions to follow safely in any platform.',
-  },
-];
-
 export function PublicHome({ onNavigate }: PublicHomeProps) {
-  const { user, quota, setPendingAuditUrl } = useAuth();
+  const { user, quota, health, setPendingAuditUrl } = useAuth();
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
+  const trialLimit = health?.freeTrialAuditLimit ?? 3;
   const isPlanLimitReached = Boolean(user && quota?.limitReached);
-  const isFreeConsumed = Boolean(user && quota?.freePlanConsumed);
-  const typedDomain = extractDomainFromInput(urlInput);
-  const isNewDomainEntered = Boolean(
-    typedDomain && quota && !quota.auditedDomains.includes(typedDomain)
-  );
+
+  const faqs = [
+    {
+      q: 'How do I start using Traffic Pilot?',
+      a: `Create a free account with your email and password to immediately receive ${trialLimit} free SEO audit reports. Your account, audits, and remaining credits are saved securely.`,
+    },
+    {
+      q: 'What is included in the Free Trial?',
+      a: `Your Free Trial gives you ${trialLimit} live diagnostic reports showing your 0–100 score, SEO gaps, technical errors, speed bottlenecks, and mobile checks. AI recommendations, 10-competitor discovery, and PDF exports unlock with Premium Access.`,
+    },
+    {
+      q: 'How do I upgrade to Premium Access?',
+      a: 'Click "Get Full Access" inside your dashboard to set your status to Payment Pending, then contact our administrator via WhatsApp or Gmail. Once payment is verified manually, the administrator immediately activates Premium Access on your account.',
+    },
+    {
+      q: 'Does Traffic Pilot ever modify my website?',
+      a: 'Never. Traffic Pilot is strictly a read-only diagnostic and recommendation tool. It never edits your CMS or code—it gives you clear reports and copy-ready guidance to apply safely yourself.',
+    },
+  ];
 
   const handleAuditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setUrlError(null);
 
     if (isPlanLimitReached) {
+      onNavigate('/dashboard/billing');
       return;
     }
 
     let candidate = urlInput.trim();
     if (!candidate) {
-      setUrlError('Please enter your website URL to begin an audit.');
+      setUrlError('Please enter your website URL to begin your free audit.');
       return;
     }
     if (!/^https?:\/\//i.test(candidate)) {
@@ -81,11 +78,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
       }
       const normalized = `${parsed.protocol}//${parsed.hostname}${parsed.pathname === '/' ? '' : parsed.pathname}`;
       setPendingAuditUrl(normalized);
-      if (user) {
-        onNavigate('/dashboard/audit');
-      } else {
-        onNavigate('/signup');
-      }
+      onNavigate(user ? '/dashboard/audit' : '/signup');
     } catch {
       setUrlError('Please enter a valid URL (example: https://yourwebsite.com).');
     }
@@ -110,20 +103,20 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
             className="lg:col-span-7 flex flex-col justify-center"
           >
             <p className="text-sm font-medium text-blue-400 tracking-wide mb-4">
-              Traffic Pilot · Website Growth Diagnostics for US Businesses
+              Traffic Pilot · {trialLimit} Free Trial Audits · Admin-Verified Premium Access
             </p>
             <h1
               className="font-display font-bold tracking-tight text-white text-balance leading-[1.08]"
               style={{ fontSize: 'clamp(2.25rem, 4vw, 3.75rem)' }}
             >
-              Your Website Deserves More Traffic.
+              Find Out Why Your Website Isn&apos;t Ranking on Google.
             </h1>
             <p className="mt-5 text-lg text-slate-300 leading-relaxed max-w-2xl">
-              Discover what&apos;s preventing your website from growing. Analyze your SEO, uncover
-              missed opportunities, and get AI-powered recommendations to attract more visitors.
+              Create your account to run {trialLimit} free diagnostic SEO audit reports. When
+              you&apos;re ready for AI recommendations, competitor intelligence, and PDF exports,
+              request Premium Access via WhatsApp or Gmail.
             </p>
 
-            {/* Primary Public Website Audit Entry */}
             <form onSubmit={handleAuditSubmit} className="mt-8 max-w-2xl">
               <div className="flex flex-col sm:flex-row gap-3 p-2 bg-slate-900/90 border border-slate-700/80 rounded-xl">
                 <div className="flex-1 flex items-center gap-3 px-3">
@@ -142,18 +135,19 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                 </div>
                 <button
                   type="submit"
-                  disabled={isPlanLimitReached}
-                  aria-disabled={isPlanLimitReached}
-                  title={
-                    isPlanLimitReached
-                      ? 'Free plan limit consumed — upgrade to a paid plan to audit more websites'
-                      : undefined
-                  }
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-400 disabled:border disabled:border-slate-700 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {isPlanLimitReached && <Lock className="w-4 h-4" />}
-                  <span>Audit My Website</span>
-                  {!isPlanLimitReached && <ArrowRight className="w-4 h-4" />}
+                  {isPlanLimitReached ? (
+                    <>
+                      <Wallet className="w-4 h-4" />
+                      <span>Get Full Access</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{user ? 'Run SEO Audit' : 'Start Free Trial'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
                 </button>
               </div>
               {isPlanLimitReached && quota && (
@@ -164,15 +158,10 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                   <div className="flex items-start gap-2.5 text-xs text-amber-100">
                     <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                     <div>
-                      <div className="font-semibold text-amber-200">
-                        {isFreeConsumed
-                          ? `Free Plan Limit Consumed (${quota.auditsUsed}/${quota.monthlyAuditLimit} websites audited)`
-                          : `Monthly Audit Limit Reached (${quota.auditsUsed}/${quota.monthlyAuditLimit})`}
-                      </div>
+                      <div className="font-semibold text-amber-200">Free Trial Credits Used</div>
                       <p className="mt-0.5 text-amber-200/90 leading-relaxed">
-                        {isFreeConsumed && isNewDomainEntered && typedDomain
-                          ? `You entered ${typedDomain}, but your Free account has already audited ${quota.monthlyAuditLimit} websites. Upgrade to a paid plan to audit another link.`
-                          : 'You have consumed the Free version limit. Please upgrade to a paid plan (Pro or Business) to continue auditing websites.'}
+                        You have used all {quota.monthlyAuditLimit} audits. Request Full Access and
+                        contact our administrator via WhatsApp or Gmail to unlock Premium.
                       </p>
                     </div>
                   </div>
@@ -181,8 +170,8 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                     onClick={() => onNavigate('/dashboard/billing')}
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>Upgrade to Paid Plan</span>
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Upgrade</span>
                   </button>
                 </div>
               )}
@@ -192,11 +181,11 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                 </p>
               )}
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
-                <span>Real HTTP multi-page crawl</span>
+                <span>{trialLimit} Free Trial Reports</span>
                 <span aria-hidden="true">·</span>
-                <span>Explainable 0–100 diagnostic score</span>
+                <span>Secure Member Account</span>
                 <span aria-hidden="true">·</span>
-                <span>Read-only reports on any public URL</span>
+                <span>Manual Upgrade via WhatsApp &amp; Gmail</span>
               </div>
             </form>
           </motion.div>
@@ -211,7 +200,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
               {!heroImgFailed ? (
                 <img
                   src="/src/assets/images/hero_analytics_workspace_1797352980472.jpg"
-                  alt="Modern American business executive reviewing Traffic Pilot website diagnostics"
+                  alt="Website owner reviewing Traffic Pilot ranking diagnostics"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgFailed(true)}
                   className="w-full h-full object-cover lg:h-full"
@@ -229,7 +218,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
               <div className="absolute bottom-5 left-5 right-5 text-white">
                 <div className="text-xs text-blue-300 font-medium">Find What&apos;s Holding Your Website Back</div>
                 <div className="text-sm text-slate-200 mt-1">
-                  Pinpoint crawl blockers, weak search intent alignment, and speed bottlenecks in minutes.
+                  Pinpoint crawl blockers, missing keywords, and speed bottlenecks in minutes.
                 </div>
               </div>
             </div>
@@ -242,11 +231,11 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
         <div className="max-w-7xl mx-auto px-6">
           <RevealSection className="max-w-2xl">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
-              Why Most Business Websites Struggle to Attract Organic Visitors
+              Why Websites Struggle to Rank on Google
             </h2>
             <p className="mt-3 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-              Low traffic is rarely random. Most sites lose qualified buyers to four measurable,
-              fixable structural gaps.
+              Low rankings are rarely random. Most sites miss qualified Google visitors due to four
+              measurable, fixable issues.
             </p>
           </RevealSection>
 
@@ -255,22 +244,22 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
               {
                 num: '01',
                 title: 'Hidden Indexability & Crawl Errors',
-                desc: 'Broken internal links, missing XML sitemaps, or accidental noindex tags prevent search engines from discovering key revenue pages.',
+                desc: 'Broken internal links, missing XML sitemaps, or accidental noindex tags prevent Google from discovering your key pages.',
               },
               {
                 num: '02',
-                title: 'Unclear Title & Search Intent Signals',
-                desc: 'Generic homepage titles, duplicate metadata, and missing H1 structure make it harder for Google and buyers to match your offer.',
+                title: 'Unclear Titles & Weak Keywords',
+                desc: 'Generic homepage titles, duplicate metadata, and missing H1 structure make it harder for Google to rank your offer.',
               },
               {
                 num: '03',
-                title: 'Slow Mobile Rendering & Core Web Vitals',
-                desc: 'Render-blocking scripts and slow server TTFB push mobile visitors back to search results before your headline loads.',
+                title: 'Slow Mobile Speed & Core Web Vitals',
+                desc: 'Render-blocking scripts and slow server response push mobile visitors away before your page loads.',
               },
               {
                 num: '04',
-                title: 'Competitor Keyword & Content Gaps',
-                desc: 'Competing US businesses capture high-intent search queries simply because their pages cover buyer questions you left unanswered.',
+                title: 'Competitor Content Gaps',
+                desc: 'Competing websites capture top search spots simply because their pages answer questions yours left out.',
               },
             ].map((item) => (
               <StaggerCard
@@ -298,11 +287,10 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
           <RevealSection className="flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div className="max-w-2xl">
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
-                From URL Entry to Actionable Growth Recommendations
+                Simple Membership &amp; Manual Verification Flow
               </h2>
               <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
-                Every stage separates real measured telemetry from estimates and keeps your website
-                untouched—giving you clear guidance to follow safely.
+                Try the Free Trial first, then contact us directly via WhatsApp or Gmail for Full Access.
               </p>
             </div>
             <button
@@ -318,20 +306,20 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
           <StaggerGrid className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
               {
-                step: '01. Enter URL & Create Account',
-                desc: 'Submit your website URL and sign in to isolate your private reports, audit history, and competitor intelligence.',
+                step: '01. Create Your Account',
+                desc: 'Sign up with your name, email, and password to protect your audit history and remaining credits.',
               },
               {
-                step: '02. Multi-Page Crawl & Scoring',
-                desc: 'Traffic Pilot crawls live pages, evaluates 5 weighted score categories, and queries PageSpeed Insights.',
+                step: `02. Run ${trialLimit} Free Trial Audits`,
+                desc: 'Inspect your 0–100 score and exact technical, SEO, speed, and mobile issues right away.',
               },
               {
-                step: '03. Free Diagnostic & Traffic Reports',
-                desc: 'On the Free plan, inspect any public website URL with full technical, SEO, performance, and traffic visibility—without altering the site.',
+                step: '03. Contact via WhatsApp or Gmail',
+                desc: 'Click Get Full Access and message the administrator directly to arrange manual payment.',
               },
               {
-                step: '04. Upgrade for Competitors & AI Plans',
-                desc: 'Pro & Business plans unlock 10-competitor discovery, keyword gaps, copy-ready AI recommendations, and PDF report exports.',
+                step: '04. Admin Activates Premium',
+                desc: 'Once verified, your account unlocks AI recommendations, 10 competitors, PDF exports, and 100 audits/month.',
               },
             ].map((item) => (
               <StaggerCard
@@ -351,7 +339,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
         <div className="max-w-7xl mx-auto px-6">
           <RevealSection className="max-w-2xl">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
-              Built for Transparent Diagnostics and Real Implementation
+              Built for Transparent Diagnostics and Real Fixes
             </h2>
           </RevealSection>
 
@@ -363,7 +351,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                   <span>Live Website Audit Engine</span>
                 </div>
                 <h3 className="mt-3 font-display text-2xl font-bold text-white">
-                  Explainable 100-Point Growth Scoring
+                  Explainable 100-Point Google Ranking Score
                 </h3>
                 <p className="mt-3 text-slate-300 text-sm leading-relaxed max-w-2xl">
                   Every score is backed by exact rule deductions across SEO (25 pts), Technical
@@ -422,8 +410,8 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                 Verified First-Party Traffic Analytics
               </h3>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Authorize official Google OAuth to inspect clicks, impressions, CTR, average
-                position, and organic sessions across 7, 28, and 90-day windows.
+                Optionally connect official Google OAuth to inspect clicks, impressions, CTR,
+                average position, and organic sessions across 7, 28, and 90-day windows.
               </p>
             </StaggerCard>
 
@@ -436,29 +424,29 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                 Keyword Gaps &amp; Search Benchmarks
               </h3>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Identify competing US domains, inspect their public content structure, and track
-                topic opportunities—with third-party estimates clearly labeled.
+                With Premium Access, identify 10 competing domains, inspect their public content
+                structure, and discover keyword gaps keeping you behind on Google.
               </p>
             </StaggerCard>
 
             <StaggerCard className="p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-colors hover:border-blue-300 dark:hover:border-blue-700">
               <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 text-sm font-medium">
                 <Lock className="w-4 h-4" />
-                <span>Enterprise Security</span>
+                <span>Secure Member Accounts</span>
               </div>
               <h3 className="mt-3 font-display text-lg font-bold text-slate-950 dark:text-white">
-                Encrypted Credentials &amp; Strict Isolation
+                Persistent History &amp; Protected Access
               </h3>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                AES-256-GCM integration encryption, SSRF-hardened crawling, scrypt password hashing,
-                and strict per-user data isolation in MongoDB Atlas.
+                Each account stores its own audit history, subscription status, and remaining
+                credits securely with encrypted sessions and administrator-controlled upgrades.
               </p>
             </StaggerCard>
           </StaggerGrid>
         </div>
       </section>
 
-      {/* 5. EXAMPLE AUDIT REPORT (ILLUSTRATIVE SAMPLE) */}
+      {/* 5. EXAMPLE AUDIT REPORT */}
       <section className="py-16 lg:py-20 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-6">
           <RevealSection className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
@@ -467,12 +455,12 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                 Illustrative Sample Report
               </p>
               <h2 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
-                See What Your Audit Report Reveals
+                See What Your Free Trial &amp; Premium Access Reveal
               </h2>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
-              Sample diagnostic preview shown below for demonstration. Log in and submit your URL to
-              generate a live report from your own website.
+              Sample preview shown below. Create your free account to run {trialLimit} live audit
+              reports on your own website.
             </p>
           </RevealSection>
 
@@ -480,9 +468,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
             <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 bg-slate-950 text-white">
               <div>
                 <div className="text-xs text-slate-400">Sample Domain · Audit Preview</div>
-                <div className="font-mono text-base font-semibold mt-0.5">
-                  example-us-retailer.com
-                </div>
+                <div className="font-mono text-base font-semibold mt-0.5">example-website.com</div>
               </div>
               <div className="flex items-center gap-6">
                 <div>
@@ -500,7 +486,9 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
 
             <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-8">
               <div className="lg:col-span-5 space-y-4">
-                <h3 className="text-sm font-semibold text-slate-950 dark:text-white">Sample Category Breakdown</h3>
+                <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+                  Sample Category Breakdown (Free Trial)
+                </h3>
                 {[
                   { label: 'SEO Structure', score: 17, max: 25 },
                   { label: 'Technical Health', score: 15, max: 20 },
@@ -530,7 +518,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
 
               <div className="lg:col-span-7 space-y-4">
                 <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                  Sample Actionable Recommendation
+                  Sample AI Recommendation (Premium Access)
                 </h3>
                 <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 space-y-3">
                   <div className="flex items-center justify-between gap-4">
@@ -540,8 +528,8 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                     <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">High Priority</span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Current title (&quot;Home - Acme Co&quot;) does not communicate your primary US
-                    service offering to searchers.
+                    Current title (&quot;Home - Acme Co&quot;) does not tell Google or searchers
+                    what services you offer or where you operate.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="p-3 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
@@ -551,26 +539,22 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                     <div className="p-3 rounded bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800/80">
                       <div className="text-blue-600 dark:text-blue-400 font-medium mb-1">Suggested Title</div>
                       <div className="font-mono text-slate-950 dark:text-white">
-                        Commercial HVAC &amp; Energy Audits | Acme US
+                        Web Design &amp; Digital Growth | Acme Studio
                       </div>
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center justify-between pt-2">
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Run a live audit on your own domain to see your actual evidence.
+                    Sign up to audit your own website today.
                   </span>
                   <button
                     type="button"
-                    onClick={() =>
-                      onNavigate(
-                        isPlanLimitReached ? '/dashboard/billing' : user ? '/dashboard/audit' : '/signup'
-                      )
-                    }
+                    onClick={() => onNavigate(user ? '/dashboard/audit' : '/signup')}
                     className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-950 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    <span>{isPlanLimitReached ? 'Upgrade to Paid Plan' : 'Audit My Site Now'}</span>
+                    <span>{user ? 'Run Website Audit' : 'Create Free Account'}</span>
                   </button>
                 </div>
               </div>
@@ -579,59 +563,50 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
         </div>
       </section>
 
-      {/* 6. PRICING PREVIEW */}
+      {/* 6. MEMBERSHIP TIERS */}
       <section className="py-16 lg:py-20 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-6">
+        <div className="max-w-5xl mx-auto px-6">
           <RevealSection className="text-center max-w-2xl mx-auto">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
-              Transparent Plans Built for Growing Businesses
+              Start Free, Upgrade Directly With Our Team
             </h2>
             <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
-              Start free with one active website and upgrade when you need deeper crawls,
-              competitor intelligence, and PDF report exports.
+              Test Traffic Pilot with {trialLimit} free diagnostic reports. When you want full
+              access, contact our administrator via WhatsApp or Gmail for manual activation.
             </p>
           </RevealSection>
 
-          <StaggerGrid className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6">
+          <StaggerGrid className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               {
-                name: 'Free',
-                audience: 'For evaluating website health & traffic signals',
-                price: '$0',
+                name: 'Free Trial',
+                audience: 'Try live ranking diagnostics with your new account',
+                price: 'Free',
+                sub: `${trialLimit} audits · report only`,
                 features: [
-                  '1 active website',
-                  '3 monthly website audits (5 pages/audit)',
-                  'Explainable 0–100 SEO & technical diagnostics',
-                  'Competitors & AI recommendations: Paid plans only',
+                  'Secure email & password account with saved history',
+                  `${trialLimit} live website audits (up to 5 pages crawled)`,
+                  'Full 0–100 score, SEO, technical & speed report',
+                  'AI recommendations, competitors & PDF export locked',
                 ],
-                cta: 'Start Free Audit',
+                cta: 'Create Free Account',
+                action: user ? '/dashboard/audit' : '/signup',
                 highlight: false,
               },
               {
-                name: 'Pro',
-                audience: 'For growing US businesses & teams',
-                price: '$49',
+                name: 'Premium Access',
+                audience: 'Everything you need to fix Google rankings',
+                price: 'Custom',
+                sub: 'Activated by administrator',
                 features: [
-                  '1 active website with full read-only diagnostics',
-                  '30 monthly audits (15 pages/audit)',
-                  'Full AI recommendations & 10-competitor reports',
-                  'Copy-ready implementation guides & PDF exports',
+                  'Up to 100 website audits/month (25 pages/audit)',
+                  'Up to 25 copy-ready AI recommendations per audit',
+                  '10-competitor discovery & keyword gap analysis',
+                  'Downloadable PDF audit reports & priority fixes',
                 ],
-                cta: 'Choose Pro',
+                cta: 'Get Full Access',
+                action: user ? '/dashboard/billing' : '/signup',
                 highlight: true,
-              },
-              {
-                name: 'Business',
-                audience: 'For high-volume SEO teams & agencies',
-                price: '$149',
-                features: [
-                  '1 active website with priority crawl queue',
-                  '150 monthly audits (30 pages/audit)',
-                  'Expanded competitor & keyword intelligence',
-                  'Full audit history, PDF exports & priority support',
-                ],
-                cta: 'Choose Business',
-                highlight: false,
               },
             ].map((plan) => (
               <StaggerCard
@@ -651,12 +626,12 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
                   >
                     {plan.audience}
                   </div>
-                  <div className="mt-5 flex items-baseline gap-1">
-                    <span className="font-mono text-4xl font-bold tabular-nums">{plan.price}</span>
+                  <div className="mt-5 flex items-baseline gap-2">
+                    <span className="font-mono text-4xl font-bold">{plan.price}</span>
                     <span
-                      className={`text-sm ${plan.highlight ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}`}
+                      className={`text-xs ${plan.highlight ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}`}
                     >
-                      /month
+                      {plan.sub}
                     </span>
                   </div>
                   <ul className="mt-6 space-y-3 text-sm">
@@ -677,7 +652,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
 
                 <button
                   type="button"
-                  onClick={() => onNavigate(user ? '/dashboard/billing' : '/signup')}
+                  onClick={() => onNavigate(plan.action)}
                   className={`mt-8 w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
                     plan.highlight
                       ? 'bg-blue-600 hover:bg-blue-500 text-white'
@@ -689,6 +664,15 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
               </StaggerCard>
             ))}
           </StaggerGrid>
+
+          <div className="mt-10 text-center space-y-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Questions about Premium Access? Contact our team directly:
+            </p>
+            <div className="flex justify-center">
+              <ContactButtons />
+            </div>
+          </div>
         </div>
       </section>
 
@@ -701,7 +685,7 @@ export function PublicHome({ onNavigate }: PublicHomeProps) {
             </h2>
           </RevealSection>
           <RevealSection delay={0.05} className="mt-10 space-y-3">
-            {FAQS.map((item, idx) => {
+            {faqs.map((item, idx) => {
               const isOpen = openFaq === idx;
               return (
                 <div key={item.q} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

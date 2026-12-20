@@ -400,3 +400,65 @@ export async function sendContactInquiryEmail(params: {
     </div>`,
   });
 }
+
+export async function sendUpgradeRequestEmail(params: {
+  to: string;
+  userId: string;
+  name: string;
+  email: string;
+  auditsUsed: number;
+  trialAuditLimit: number;
+  requestedAt: Date;
+}) {
+  const safeName = escapeHtml(params.name || 'User');
+  const safeEmail = escapeHtml(params.email);
+  const safeDate = escapeHtml(params.requestedAt.toLocaleString('en-US'));
+  const adminUrl = `${env.appUrl}/admin`;
+
+  return sendTransactionalEmail({
+    to: params.to,
+    replyTo: { name: stripHeaderControls(params.name), address: stripHeaderControls(params.email) },
+    subject: `[Traffic Pilot] Full Access Upgrade Request — ${stripHeaderControls(params.email)}`,
+    text: [
+      'New Full Access Upgrade Request — Traffic Pilot',
+      '===============================================',
+      `User Name:      ${params.name}`,
+      `Email:          ${params.email}`,
+      `User ID:        ${params.userId}`,
+      `Audits Used:    ${params.auditsUsed} / ${params.trialAuditLimit}`,
+      `Requested At:   ${params.requestedAt.toISOString()}`,
+      '',
+      `After verifying manual payment, open Admin Dashboard to activate: ${adminUrl}`,
+    ].join('\n'),
+    html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:580px;margin:0 auto;padding:24px;background:#f8fafc;color:#0f172a;">
+      <div style="background:#1d4ed8;color:#ffffff;padding:20px 24px;border-radius:10px 10px 0 0;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;opacity:0.9;">Traffic Pilot · Upgrade Request</div>
+        <h2 style="margin:6px 0 0;font-size:20px;font-weight:700;">Payment Pending — Full Access Request</h2>
+      </div>
+      <div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;padding:24px;border-radius:0 0 10px 10px;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px;">
+          <tr>
+            <td style="padding:8px 0;color:#64748b;width:140px;font-weight:600;">User Name</td>
+            <td style="padding:8px 0;font-weight:600;color:#0f172a;">${safeName}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0;color:#64748b;font-weight:600;border-top:1px solid #f1f5f9;">Email</td>
+            <td style="padding:8px 0;color:#2563eb;font-weight:600;border-top:1px solid #f1f5f9;">${safeEmail}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0;color:#64748b;font-weight:600;border-top:1px solid #f1f5f9;">Audits Used</td>
+            <td style="padding:8px 0;color:#0f172a;border-top:1px solid #f1f5f9;">${params.auditsUsed} / ${params.trialAuditLimit}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0;color:#64748b;font-weight:600;border-top:1px solid #f1f5f9;">Requested At</td>
+            <td style="padding:8px 0;color:#475569;font-size:12px;border-top:1px solid #f1f5f9;">${safeDate}</td>
+          </tr>
+        </table>
+        <p style="margin:0 0 18px;font-size:13px;color:#334155;">Once you verify manual payment via WhatsApp or Gmail, open the Admin Dashboard to activate Full Access.</p>
+        <p style="margin:0;"><a href="${escapeHtml(adminUrl)}" style="display:inline-block;background:#1d4ed8;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Open Admin Dashboard</a></p>
+      </div>
+    </div>`,
+  });
+}
+
+

@@ -1,79 +1,86 @@
-import mongoose, { Schema } from 'mongoose';
+import mongoose, { Schema, type HydratedDocument, type InferSchemaType } from 'mongoose';
 
-// 1. users
-const UserSchema = new Schema(
+// ==================== 1. USERS COLLECTION ====================
+const userSchema = new Schema(
   {
-    name: { type: String, required: true, trim: true, maxlength: 120 },
+    fullName: { type: String, required: true, trim: true, maxlength: 120 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
-    passwordHash: { type: String, default: null },
-    authProviders: { type: [String], default: ['email'] },
-    googleId: { type: String, default: null, index: true },
-    appleId: { type: String, default: null, index: true },
-    emailVerified: { type: Boolean, default: false },
-    emailVerificationTokenHash: { type: String, default: null },
-    emailVerificationExpiresAt: { type: Date, default: null },
+    canonicalEmail: { type: String, required: true, lowercase: true, trim: true, index: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ['user', 'admin'], default: 'user', required: true },
+    accountStatus: {
+      type: String,
+      enum: ['active', 'suspended', 'revoked'],
+      default: 'active',
+      required: true,
+    },
+    tokenVersion: { type: Number, default: 0, required: true },
     passwordResetTokenHash: { type: String, default: null },
     passwordResetExpiresAt: { type: Date, default: null },
-    role: { type: String, enum: ['user', 'admin'], default: 'user' },
-    subscriptionPlan: { type: String, enum: ['free', 'pro', 'business'], default: 'free' },
-    accountStatus: { type: String, enum: ['active', 'suspended'], default: 'active' },
-    stripeCustomerId: { type: String, default: null },
-    failedLoginAttempts: { type: Number, default: 0 },
-    lockUntil: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
   },
-  { timestamps: true, collection: 'users' }
-);
-
-// Sessions collection for revocable server-side sessions
-const SessionSchema = new Schema(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    tokenHash: { type: String, required: true, unique: true, index: true },
-    expiresAt: { type: Date, required: true, index: { expires: 0 } },
-    userAgent: { type: String, default: '' },
-    ipAddress: { type: String, default: '' },
-  },
-  { timestamps: true, collection: 'sessions' }
+    collection: 'Users',
+    timestamps: true,
+  }
 );
 
-// 2. websites
-const WebsiteSchema = new Schema(
+export type UserDoc = HydratedDocument<InferSchemaType<typeof userSchema>> & {
+  createdAt?: Date;
+  updatedAt?: Date;
+};
+export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);
+
+// ==================== 2. USER SUBSCRIPTIONS COLLECTION ====================
+const userSubscriptionSchema = new Schema(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    domain: { type: String, required: true, lowercase: true, trim: true },
-    url: { type: String, required: true, trim: true },
-    websiteName: { type: String, required: true, trim: true, maxlength: 160 },
-    verificationStatus: {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
+    status: {
       type: String,
-      enum: ['pending', 'verified', 'failed'],
-      default: 'pending',
+      enum: ['free_trial', 'payment_pending', 'premium'],
+      default: 'free_trial',
+      required: true,
     },
-    verificationMethod: {
-      type: String,
-      enum: ['dns_txt', 'html_file', 'html_meta', 'cms_oauth'],
-      default: 'html_meta',
-    },
-    verificationToken: { type: String, required: true },
-    verifiedAt: { type: Date, default: null },
-    cmsPlatform: {
-      type: String,
-      enum: ['none', 'wordpress', 'shopify', 'other'],
-      default: 'none',
-    },
-    isActive: { type: Boolean, default: true, index: true },
+    trialAuditLimit: { type: Number, default: 3, min: 1, max: 100, required: true },
+    premiumMonthlyLimit: { type: Number, default: 100, min: 1, max: 5000, required: true },
+    auditsUsed: { type: Number, default: 0, min: 0, required: true },
+    accessExpiresAt: { type: Date, default: null },
+    paymentRequestedAt: { type: Date, default: null },
+    activatedAt: { type: Date, default: null },
+    activatedBy: { type: String, default: null },
+    revokedAt: { type: Date, default: null },
+    adminNote: { type: String, default: '', maxlength: 500 },
   },
-  { timestamps: true, collection: 'websites' }
+  {
+    collection: 'UserSubscriptions',
+    timestamps: true,
+  }
 );
-WebsiteSchema.index({ userId: 1, domain: 1 }, { unique: true });
 
-// 3. audits
-const AuditSchema = new Schema(
+export type UserSubscriptionDoc = HydratedDocument<InferSchemaType<typeof userSubscriptionSchema>> & {
+  createdAt?: Date;
+  updatedAt?: Date;
+};
+export const UserSubscriptionModel =
+  mongoose.models.UserSubscription || mongoose.model('UserSubscription', userSubscriptionSchema);
+
+// ==================== 3. AUDIT HISTORY COLLECTION ====================
+const auditStepSchema = new Schema(
+  {
+    step: { type: Number, required: true },
+    label: { type: String, required: true },
+    status: { type: String, enum: ['pending', 'running', 'completed', 'failed'], default: 'pending' },
+    detail: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const auditHistorySchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     websiteId: { type: Schema.Types.ObjectId, ref: 'Website', required: true, index: true },
-    domain: { type: String, required: true },
-    url: { type: String, required: true },
+    domain: { type: String, required: true, trim: true, lowercase: true, index: true },
+    url: { type: String, required: true, trim: true },
     overallScore: { type: Number, default: 0 },
     seoScore: { type: Number, default: 0 },
     technicalScore: { type: Number, default: 0 },
@@ -93,10 +100,12 @@ const AuditSchema = new Schema(
     mobileMetrics: { type: Schema.Types.Mixed, default: {} },
     organicOpportunities: { type: Schema.Types.Mixed, default: {} },
     pageSpeedData: { type: Schema.Types.Mixed, default: null },
+    findings: { type: [Schema.Types.Mixed], default: [] },
+    recommendations: { type: [Schema.Types.Mixed], default: [] },
+    competitorData: { type: [Schema.Types.Mixed], default: [] },
     findingsCount: { type: Number, default: 0 },
     criticalCount: { type: Number, default: 0 },
     recommendationsCount: { type: Number, default: 0 },
-    competitorData: { type: [Schema.Types.Mixed], default: [] },
     auditDate: { type: Date, default: Date.now, index: true },
     auditStatus: {
       type: String,
@@ -105,101 +114,104 @@ const AuditSchema = new Schema(
       index: true,
     },
     currentStep: { type: Number, default: 0 },
-    steps: {
-      type: [
-        {
-          step: Number,
-          label: String,
-          status: { type: String, enum: ['pending', 'running', 'completed', 'failed'] },
-          detail: String,
-        },
-      ],
-      default: [],
-    },
+    steps: { type: [auditStepSchema], default: [] },
     errorMessage: { type: String, default: null },
     aiAnalysisStatus: { type: String, default: 'pending' },
+    isTrialAudit: { type: Boolean, default: true },
   },
-  { timestamps: true, collection: 'audits' }
+  {
+    collection: 'AuditHistory',
+    timestamps: true,
+  }
 );
 
-// 4. audit_findings
-const AuditFindingSchema = new Schema(
+auditHistorySchema.index({ userId: 1, auditDate: -1 });
+
+export type AuditHistoryDoc = InferSchemaType<typeof auditHistorySchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const AuditHistoryModel =
+  mongoose.models.AuditHistory || mongoose.model('AuditHistory', auditHistorySchema);
+
+// ==================== 4. CONTACT REQUESTS COLLECTION ====================
+const contactRequestSchema = new Schema(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    auditId: { type: Schema.Types.ObjectId, ref: 'Audit', required: true, index: true },
-    websiteId: { type: Schema.Types.ObjectId, ref: 'Website', required: true },
-    category: {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 200 },
+    channel: {
       type: String,
-      enum: ['seo', 'technical', 'performance', 'content', 'mobile'],
+      enum: ['contact_form', 'upgrade_request', 'whatsapp', 'gmail'],
+      default: 'contact_form',
       required: true,
     },
-    severity: {
+    subject: { type: String, required: true, trim: true, maxlength: 200 },
+    company: { type: String, default: '', trim: true, maxlength: 150 },
+    websiteUrl: { type: String, default: '', trim: true, maxlength: 300 },
+    purpose: { type: String, default: 'General Support', trim: true, maxlength: 100 },
+    message: { type: String, required: true, trim: true, maxlength: 4000 },
+    ipAddress: { type: String, default: '' },
+    emailStatus: {
       type: String,
-      enum: ['critical', 'high', 'medium', 'low'],
-      required: true,
+      enum: ['pending', 'sent', 'failed', 'not_configured'],
+      default: 'not_configured',
     },
-    title: { type: String, required: true },
-    description: { type: String, required: true },
-    affectedUrl: { type: String, default: '' },
-    evidence: { type: String, default: '' },
-    measurementType: {
+    emailError: { type: String, default: null },
+    emailSentAt: { type: Date, default: null },
+    status: {
       type: String,
-      enum: ['measured', 'third_party_estimate', 'ai_analysis'],
-      default: 'measured',
+      enum: ['new', 'reviewed', 'resolved'],
+      default: 'new',
     },
-    scoreImpact: { type: Number, default: 0 },
   },
-  { timestamps: true, collection: 'audit_findings' }
+  {
+    collection: 'ContactRequests',
+    timestamps: true,
+  }
 );
 
-// 5. recommendations
-const RecommendationSchema = new Schema(
+export type ContactRequestDoc = InferSchemaType<typeof contactRequestSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const ContactRequestModel =
+  mongoose.models.ContactRequest || mongoose.model('ContactRequest', contactRequestSchema);
+
+// ==================== SUPPORTING USER-SCOPED COLLECTIONS ====================
+const websiteSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    auditId: { type: Schema.Types.ObjectId, ref: 'Audit', required: true, index: true },
-    websiteId: { type: Schema.Types.ObjectId, ref: 'Website', required: true },
-    title: { type: String, required: true },
-    problemDescription: { type: String, required: true },
-    whyItMatters: { type: String, required: true },
-    affectedUrl: { type: String, required: true },
-    severity: { type: String, enum: ['critical', 'high', 'medium', 'low'], required: true },
-    priority: { type: String, enum: ['Critical', 'High', 'Medium', 'Low'], required: true },
-    suggestedSolution: { type: String, required: true },
-    currentValue: { type: String, default: '' },
-    suggestedValue: { type: String, default: '' },
-    expectedBenefit: { type: String, required: true },
-    difficulty: { type: String, enum: ['Easy', 'Moderate', 'Advanced'], default: 'Easy' },
-    estimatedEffort: { type: String, default: '10 minutes' },
-    technicalRequirements: { type: String, default: 'CMS access or HTML template update' },
-    optimizationType: {
+    domain: { type: String, required: true, trim: true, lowercase: true },
+    url: { type: String, required: true, trim: true },
+    websiteName: { type: String, required: true, trim: true },
+    verificationStatus: {
       type: String,
-      enum: ['title_tag', 'meta_description', 'heading', 'alt_text', 'content', 'technical_guide'],
-      default: 'technical_guide',
+      enum: ['pending', 'verified', 'failed'],
+      default: 'pending',
     },
-    sourceType: {
+    verificationMethod: {
       type: String,
-      enum: ['ai_recommendation', 'rule_engine'],
-      default: 'ai_recommendation',
+      enum: ['dns_txt', 'html_file', 'html_meta', 'cms_oauth'],
+      default: 'dns_txt',
     },
-    status: { type: String, enum: ['open', 'applied', 'ignored'], default: 'open' },
+    verificationToken: { type: String, default: '' },
+    verifiedAt: { type: Date, default: null },
+    cmsPlatform: { type: String, enum: ['none', 'wordpress', 'shopify', 'other'], default: 'none' },
+    isActive: { type: Boolean, default: true },
   },
-  { timestamps: true, collection: 'recommendations' }
+  { collection: 'Websites', timestamps: true }
 );
+websiteSchema.index({ userId: 1, domain: 1 }, { unique: true });
+export const WebsiteModel = mongoose.models.Website || mongoose.model('Website', websiteSchema);
 
-// 6. competitors
-const CompetitorSchema = new Schema(
+const competitorSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     websiteId: { type: Schema.Types.ObjectId, ref: 'Website', required: true, index: true },
-    auditId: { type: Schema.Types.ObjectId, ref: 'Audit', default: null },
-    domain: { type: String, required: true, lowercase: true, trim: true },
-    source: {
-      type: String,
-      enum: ['search_grounded', 'manual', 'seo_api'],
-      default: 'search_grounded',
-    },
-    estimatedOrganicTraffic: { type: String, default: 'Unavailable without SEO API' },
-    rankingKeywordsEstimate: { type: String, default: 'Unavailable without SEO API' },
+    auditId: { type: Schema.Types.ObjectId, ref: 'AuditHistory', default: null },
+    domain: { type: String, required: true, trim: true, lowercase: true },
+    source: { type: String, enum: ['search_grounded', 'manual', 'seo_api'], default: 'manual' },
+    estimatedOrganicTraffic: { type: String, default: 'N/A' },
+    rankingKeywordsEstimate: { type: String, default: 'N/A' },
     topPages: { type: [String], default: [] },
     contentTopics: { type: [String], default: [] },
     keywordGaps: { type: [String], default: [] },
@@ -208,171 +220,47 @@ const CompetitorSchema = new Schema(
     publicSnapshot: { type: Schema.Types.Mixed, default: null },
     isEstimate: { type: Boolean, default: true },
   },
-  { timestamps: true, collection: 'competitors' }
+  { collection: 'Competitors', timestamps: true }
 );
+export const CompetitorModel =
+  mongoose.models.Competitor || mongoose.model('Competitor', competitorSchema);
 
-// 7. optimization_jobs
-const OptimizationJobSchema = new Schema(
-  {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    websiteId: { type: Schema.Types.ObjectId, ref: 'Website', required: true, index: true },
-    recommendationId: { type: Schema.Types.ObjectId, ref: 'Recommendation', default: null },
-    platform: {
-      type: String,
-      enum: ['wordpress', 'shopify', 'manual_export'],
-      required: true,
-    },
-    targetUrl: { type: String, required: true },
-    targetResourceId: { type: String, default: '' },
-    targetResourceType: { type: String, default: 'page' },
-    fieldChanged: { type: String, required: true },
-    previousValue: { type: String, default: '' },
-    newValue: { type: String, required: true },
-    backupSnapshot: { type: Schema.Types.Mixed, default: null },
-    status: {
-      type: String,
-      enum: ['previewed', 'applying', 'verified', 'failed', 'rolled_back'],
-      default: 'previewed',
-    },
-    verificationDetails: { type: String, default: '' },
-    errorMessage: { type: String, default: null },
-    appliedAt: { type: Date, default: null },
-    rolledBackAt: { type: Date, default: null },
-  },
-  { timestamps: true, collection: 'optimization_jobs' }
-);
-
-// 8. integrations
-const IntegrationSchema = new Schema(
+const integrationSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     provider: {
       type: String,
-      enum: [
-        'google_search_console',
-        'google_analytics_4',
-        'wordpress',
-        'shopify',
-        'pagespeed_insights',
-        'seo_provider',
-      ],
+      enum: ['google_search_console', 'google_analytics_4'],
       required: true,
     },
-    status: {
-      type: String,
-      enum: ['disconnected', 'connected', 'error'],
-      default: 'disconnected',
-    },
+    status: { type: String, enum: ['disconnected', 'connected', 'error'], default: 'disconnected' },
     encryptedCredentials: { type: String, default: null },
     metadata: { type: Schema.Types.Mixed, default: {} },
     lastVerifiedAt: { type: Date, default: null },
     lastError: { type: String, default: null },
   },
-  { timestamps: true, collection: 'integrations' }
+  { collection: 'Integrations', timestamps: true }
 );
-IntegrationSchema.index({ userId: 1, provider: 1 }, { unique: true });
+integrationSchema.index({ userId: 1, provider: 1 }, { unique: true });
+export const IntegrationModel =
+  mongoose.models.Integration || mongoose.model('Integration', integrationSchema);
 
-// 9. subscriptions
-const SubscriptionSchema = new Schema(
-  {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
-    plan: { type: String, enum: ['free', 'pro', 'business'], default: 'free' },
-    status: {
-      type: String,
-      enum: ['active', 'past_due', 'canceled', 'incomplete'],
-      default: 'active',
-    },
-    stripeCustomerId: { type: String, default: null },
-    stripeSubscriptionId: { type: String, default: null },
-    currentPeriodStart: { type: Date, default: Date.now },
-    currentPeriodEnd: { type: Date, default: () => new Date(Date.now() + 30 * 86400 * 1000) },
-    auditsUsedThisMonth: { type: Number, default: 0 },
-    monthlyAuditLimit: { type: Number, default: 3 },
-  },
-  { timestamps: true, collection: 'subscriptions' }
-);
-
-// 10. activity_logs
-const ActivityLogSchema = new Schema(
+const notificationSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     action: { type: String, required: true },
     category: {
       type: String,
-      enum: ['auth', 'website', 'audit', 'optimization', 'integration', 'billing', 'security', 'admin'],
-      required: true,
+      enum: ['website', 'audit', 'integration', 'membership', 'security', 'admin'],
+      default: 'audit',
     },
     title: { type: String, required: true },
     details: { type: String, default: '' },
     severity: { type: String, enum: ['info', 'success', 'warning', 'error'], default: 'info' },
     read: { type: Boolean, default: false },
-    ipAddress: { type: String, default: '' },
   },
-  { timestamps: true, collection: 'activity_logs' }
+  { collection: 'Notifications', timestamps: true }
 );
-
-// Public & authenticated contact/support inquiries
-const ContactInquirySchema = new Schema(
-  {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
-    accountEmail: { type: String, default: null, trim: true },
-    name: { type: String, required: true, trim: true },
-    email: { type: String, required: true, trim: true, index: true },
-    subject: { type: String, required: true, trim: true },
-    company: { type: String, trim: true, default: '' },
-    websiteUrl: { type: String, trim: true, default: '' },
-    purpose: { type: String, trim: true, default: 'Technical Support' },
-    message: { type: String, required: true, trim: true },
-    submittedAt: { type: Date, default: Date.now, index: true },
-    ipAddress: { type: String, default: '' },
-    emailStatus: {
-      type: String,
-      enum: ['pending', 'sent', 'failed', 'not_configured'],
-      default: 'pending',
-    },
-    emailError: { type: String, default: null },
-    emailSentAt: { type: Date, default: null },
-    status: { type: String, enum: ['new', 'reviewed'], default: 'new' },
-  },
-  { timestamps: true, collection: 'contact_inquiries' }
-);
-
-// Configurable Plan Overrides (Admin managed)
-const PlanConfigSchema = new Schema(
-  {
-    planId: { type: String, enum: ['free', 'pro', 'business'], required: true, unique: true },
-    name: { type: String, required: true },
-    priceMonthly: { type: Number, required: true },
-    monthlyAuditLimit: { type: Number, required: true },
-    maxCrawlPages: { type: Number, required: true },
-    competitorAnalysis: { type: Boolean, required: true },
-    aiRecommendationsLimit: { type: Number, required: true },
-    pdfExport: { type: Boolean, required: true },
-    oneClickOptimization: { type: Boolean, required: true },
-    priorityProcessing: { type: Boolean, required: true },
-  },
-  { timestamps: true, collection: 'plan_configs' }
-);
-
-export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
-export const SessionModel = mongoose.models.Session || mongoose.model('Session', SessionSchema);
-export const WebsiteModel = mongoose.models.Website || mongoose.model('Website', WebsiteSchema);
-export const AuditModel = mongoose.models.Audit || mongoose.model('Audit', AuditSchema);
-export const AuditFindingModel =
-  mongoose.models.AuditFinding || mongoose.model('AuditFinding', AuditFindingSchema);
-export const RecommendationModel =
-  mongoose.models.Recommendation || mongoose.model('Recommendation', RecommendationSchema);
-export const CompetitorModel =
-  mongoose.models.Competitor || mongoose.model('Competitor', CompetitorSchema);
-export const OptimizationJobModel =
-  mongoose.models.OptimizationJob || mongoose.model('OptimizationJob', OptimizationJobSchema);
-export const IntegrationModel =
-  mongoose.models.Integration || mongoose.model('Integration', IntegrationSchema);
-export const SubscriptionModel =
-  mongoose.models.Subscription || mongoose.model('Subscription', SubscriptionSchema);
-export const ActivityLogModel =
-  mongoose.models.ActivityLog || mongoose.model('ActivityLog', ActivityLogSchema);
-export const ContactInquiryModel =
-  mongoose.models.ContactInquiry || mongoose.model('ContactInquiry', ContactInquirySchema);
-export const PlanConfigModel =
-  mongoose.models.PlanConfig || mongoose.model('PlanConfig', PlanConfigSchema);
+notificationSchema.index({ userId: 1, createdAt: -1 });
+export const NotificationModel =
+  mongoose.models.Notification || mongoose.model('Notification', notificationSchema);

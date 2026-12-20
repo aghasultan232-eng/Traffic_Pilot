@@ -3,17 +3,23 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { connectDatabase } from './server/config/db.ts';
 import { env } from './server/config/env.ts';
+import { connectMongoDB } from './server/config/db.ts';
 import { csrfProtection } from './server/middleware/auth.ts';
-import authRoutes from './server/routes/auth.ts';
-import apiRoutes, { handleStripeWebhook } from './server/routes/api.ts';
+import apiRoutes from './server/routes/api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  void connectDatabase();
+  // Connect to MongoDB when MONGODB_URI is configured (never fakes connectivity if missing)
+  if (env.mongodbUri) {
+    await connectMongoDB();
+  } else {
+    console.warn(
+      '[Traffic Pilot] MONGODB_URI is not set. Accounts, audits, and admin routes require MONGODB_URI.'
+    );
+  }
 
   const app = express();
   app.set('trust proxy', 1);
@@ -25,18 +31,11 @@ async function startServer() {
     next();
   });
 
-  // Stripe webhook requires raw body before JSON parsing
-  app.post(
-    '/api/billing/webhook',
-    express.raw({ type: 'application/json' }),
-    handleStripeWebhook
-  );
-
   app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '200kb' }));
   app.use(cookieParser());
   app.use(csrfProtection);
 
-  app.use('/api/auth', authRoutes);
   app.use('/api', apiRoutes);
 
   // User-friendly JSON error handler for malformed payloads or unexpected server exceptions

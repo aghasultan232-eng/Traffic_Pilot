@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch, extractDomainFromInput, getErrorMessage } from '../../lib/api';
+import { ContactButtons } from '../../components/ContactButtons';
 import type {
   Audit,
   AuditFinding,
@@ -25,7 +26,7 @@ interface OverviewProps {
 }
 
 export function DashboardOverview({ onNavigate }: OverviewProps) {
-  const { quota } = useAuth();
+  const { user, quota } = useAuth();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -131,34 +132,84 @@ export function DashboardOverview({ onNavigate }: OverviewProps) {
     );
   }
 
+  const isPremium = Boolean(quota?.isPremium || user?.isPremium);
+  const isPending = !isPremium && (quota?.subscriptionStatus === 'payment_pending' || user?.subscriptionStatus === 'payment_pending');
+  const isRestricted = user?.accountStatus === 'suspended' || user?.accountStatus === 'revoked';
+  const auditsRemaining = Math.max(0, quota?.auditsRemaining ?? 0);
+  const auditLimit = quota?.monthlyAuditLimit ?? 3;
+  const firstName = (user?.fullName || user?.name || 'there').split(' ')[0];
+  const membershipLabel = isRestricted
+    ? user?.accountStatus === 'suspended'
+      ? 'Account Suspended'
+      : 'Access Revoked'
+    : isPremium
+    ? 'Premium Access'
+    : isPending
+    ? 'Payment Pending'
+    : 'Free Trial';
+
   // Empty State for Brand-New Accounts
   if (!website && !audit) {
     return (
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-10 text-center max-w-2xl mx-auto mt-6">
-        <Globe className="w-10 h-10 text-blue-600 dark:text-blue-400 mx-auto" />
-        <h1 className="mt-4 font-display text-2xl font-bold text-slate-950 dark:text-white">
-          Connect Your Website to Begin Auditing
-        </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-          Your workspace is ready. Enter your business website URL to run your first live SEO,
-          technical, performance, and content diagnostic.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate('/dashboard/audit')}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg cursor-pointer"
-          >
-            <span>Run First Website Audit</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/dashboard/website')}
-            className="px-5 py-2.5 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-lg cursor-pointer"
-          >
-            Configure Active Website
-          </button>
+      <div className="space-y-6">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+              Welcome, {firstName}
+            </h1>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span className="font-semibold text-blue-600 dark:text-blue-400">{membershipLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
+                {auditsRemaining} of {auditLimit} audits remaining
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!isPremium && (
+              <button
+                type="button"
+                onClick={() => onNavigate('/dashboard/billing')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>{isPending ? 'View Upgrade Request' : 'Upgrade to Full Access'}</span>
+              </button>
+            )}
+            <ContactButtons compact />
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-10 text-center max-w-2xl mx-auto">
+          <Globe className="w-10 h-10 text-blue-600 dark:text-blue-400 mx-auto" />
+          <div className="mt-4 inline-flex items-center gap-2 px-3 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-xs font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums">
+            {membershipLabel.toUpperCase()} · {auditsRemaining} of {auditLimit} audit credits remaining
+          </div>
+          <h2 className="mt-4 font-display text-2xl font-bold text-slate-950 dark:text-white">
+            Connect Your Website to Begin Auditing
+          </h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            Your workspace is ready with {auditsRemaining} SEO audit{auditsRemaining === 1 ? '' : 's'} remaining.
+            Enter any public website URL to run a live SEO, technical, performance, and content diagnostic.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('/dashboard/audit')}
+              disabled={isRestricted}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold rounded-lg cursor-pointer"
+            >
+              <span>Run First Website Audit</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/dashboard/website')}
+              className="px-5 py-2.5 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-lg cursor-pointer"
+            >
+              Configure Active Website
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -173,46 +224,105 @@ export function DashboardOverview({ onNavigate }: OverviewProps) {
   return (
     <div className="space-y-6">
       {/* Header Summary Strip */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-            <span>Active Website</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-              Read-Only Diagnostics
-            </span>
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                Welcome back, {firstName}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={`font-semibold ${
+                  isRestricted
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : isPremium
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : isPending
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-blue-600 dark:text-blue-400'
+                }`}
+              >
+                {membershipLabel}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={`font-mono font-semibold tabular-nums ${
+                  auditsRemaining === 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : auditsRemaining === 1 && !isPremium
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {auditsRemaining} of {auditLimit} Audits Left
+              </span>
+            </div>
+            <h1 className="mt-1 font-display text-2xl font-bold text-slate-950 dark:text-white font-mono">
+              {website?.domain || audit?.domain}
+            </h1>
+            {audit && (
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                Latest audit: {new Date(audit.auditDate).toLocaleString()} · Status:{' '}
+                {audit.auditStatus}
+              </p>
+            )}
           </div>
-          <h1 className="mt-1 font-display text-2xl font-bold text-slate-950 dark:text-white font-mono">
-            {website?.domain || audit?.domain}
-          </h1>
-          {audit && (
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              Latest audit: {new Date(audit.auditDate).toLocaleString()} · Status:{' '}
-              {audit.auditStatus}
-            </p>
-          )}
+          <div className="flex flex-wrap gap-2.5">
+            {!isPremium && !isRestricted && (
+              <button
+                type="button"
+                onClick={() => onNavigate('/dashboard/billing')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>{isPending ? 'View Payment Pending' : 'Upgrade to Full Access'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate(isPlanLimitReached ? '/dashboard/billing' : '/dashboard/audit')}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
+            >
+              {isPlanLimitReached ? 'Request Upgrade' : audit ? 'Run New Audit' : 'Start Audit'}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-3">
-          {isPlanLimitReached ? (
+
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Need help or ready to activate Premium Access? Reach our administrator directly:
+          </span>
+          <ContactButtons compact />
+        </div>
+      </div>
+
+      {!isPremium && isPlanLimitReached && !isRestricted && (
+        <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold text-amber-950 dark:text-amber-100">
+              {isPending
+                ? 'Your Upgrade Request Is Pending Verification'
+                : `You have used all ${auditLimit} free trial SEO audits`}
+            </h2>
+            <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+              Your previous audit reports remain saved here for review. Contact the administrator
+              via WhatsApp or Gmail to activate Premium Access, AI recommendations, 10-competitor
+              analysis, and PDF exports.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('/dashboard/billing')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Free Limit Consumed · Upgrade Plan</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate('/dashboard/audit')}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
             >
-              {audit ? 'Run New Audit' : 'Start Audit'}
+              Upgrade to Full Access
             </button>
-          )}
+            <ContactButtons compact />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -250,7 +360,7 @@ export function DashboardOverview({ onNavigate }: OverviewProps) {
 
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400">AI Recommendations</div>
-          {quota && quota.plan !== 'free' ? (
+          {isPremium ? (
             <>
               <div className="mt-2 font-mono text-3xl font-bold tabular-nums text-slate-950 dark:text-white">
                 {recommendations.filter((r) => r.status === 'open').length}
@@ -262,14 +372,14 @@ export function DashboardOverview({ onNavigate }: OverviewProps) {
           ) : (
             <>
               <div className="mt-2 font-mono text-xl font-bold text-slate-700 dark:text-slate-300">
-                Paid Plans Only
+                Locked on Trial
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('/dashboard/billing')}
                 className="mt-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
               >
-                Upgrade to unlock AI recommendations
+                Get Full Access
               </button>
             </>
           )}
@@ -476,12 +586,12 @@ export function MyWebsitePage({ onNavigate }: OverviewProps) {
               <AlertCircle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
               <div>
                 <div className="font-bold">
-                  Free Plan Consumed ({quota.auditsUsed}/{quota.monthlyAuditLimit} websites audited)
+                  Free Trial Complete ({quota.auditsUsed}/{quota.monthlyAuditLimit} audit used)
                 </div>
                 <p className="mt-0.5 text-amber-900 dark:text-amber-200">
-                  You entered <span className="font-mono font-semibold">{typedDomain}</span>, but
-                  you have already consumed the Free version limit. Please upgrade to a paid plan to
-                  connect and audit additional websites.
+                  You entered <span className="font-mono font-semibold">{typedDomain}</span>, and
+                  your free trial audits have already been used. Request Full Access and contact
+                  the administrator via WhatsApp or Gmail to unlock Premium.
                 </p>
               </div>
             </div>
@@ -491,7 +601,7 @@ export function MyWebsitePage({ onNavigate }: OverviewProps) {
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>Upgrade to Paid Plan</span>
+              <span>Get Full Access</span>
             </button>
           </div>
         )}
@@ -547,13 +657,13 @@ export function MyWebsitePage({ onNavigate }: OverviewProps) {
                 <span>Read-Only Diagnostic Ready ({website.domain})</span>
               </div>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                {quota?.plan === 'free'
-                  ? 'Free plan accounts can run read-only technical, SEO, performance, and traffic reports on any public URL without changing anything on the website. Upgrade to Pro or Business to unlock competitor discovery and AI recommendations.'
-                  : 'Your Paid plan includes full read-only diagnostics, 10-competitor discovery, and AI recommendations without requiring website ownership verification.'}
+                {!quota?.isPremium
+                  ? 'Free trial audits show the diagnostic report only. Upgrade to Premium Access to unlock AI recommendations, 10-competitor discovery, and PDF exports.'
+                  : 'Premium Access is active: read-only diagnostics, 10-competitor discovery, AI recommendations, and PDF exports are unlocked.'}
               </p>
             </div>
             <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              Plan: {(quota?.plan || 'free').toUpperCase()}
+              {quota?.isPremium ? 'PREMIUM ACCESS' : quota?.subscriptionStatus === 'payment_pending' ? 'PAYMENT PENDING' : 'FREE TRIAL'}
             </span>
           </div>
 
@@ -566,7 +676,7 @@ export function MyWebsitePage({ onNavigate }: OverviewProps) {
             >
               Run Website Audit
             </button>
-            {quota?.plan === 'free' && (
+            {!quota?.isPremium && (
               <button
                 type="button"
                 onClick={() => onNavigate('/dashboard/billing')}
