@@ -18,8 +18,7 @@
       (function () {
         try {
           var saved = localStorage.getItem('tp_theme');
-          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+          var theme = saved === 'dark' ? 'dark' : 'light';
           if (theme === 'dark') {
             document.documentElement.classList.add('dark');
           } else {
@@ -29,15 +28,15 @@
         } catch (e) {}
       })();
     </script>
-    <title>Traffic Pilot — Find What's Holding Your Website Back</title>
+    <title>Traffic Pilot — Discover What's Holding Your Website Back</title>
     <meta
       name="description"
-      content="Discover what's preventing your website from growing. Analyze your SEO, uncover missed opportunities, and get AI-powered recommendations to attract more visitors."
+      content="Analyze your website, uncover SEO issues, and discover opportunities to improve your search performance."
     />
-    <meta property="og:title" content="Traffic Pilot — Find What's Holding Your Website Back" />
+    <meta property="og:title" content="Traffic Pilot — Discover What's Holding Your Website Back" />
     <meta
       property="og:description"
-      content="Website auditing, SEO analysis, competitor intelligence, and authorized optimization for US online businesses."
+      content="Analyze your website, uncover SEO issues, and discover opportunities to improve your search performance."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -48,7 +47,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
+  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

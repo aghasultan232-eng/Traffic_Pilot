@@ -5,40 +5,44 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { env } from './server/config/env.ts';
 import { connectMongoDB } from './server/config/db.ts';
-import { csrfProtection } from './server/middleware/auth.ts';
+import { originProtection } from './server/middleware/trial.ts';
 import apiRoutes from './server/routes/api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  // Connect to MongoDB when MONGODB_URI is configured (never fakes connectivity if missing)
+  if (!env.trialSecretConfigured) {
+    console.warn(
+      '[Traffic Pilot] TRIAL_SECRET is not set. Set TRIAL_SECRET so anonymous trial hashes remain consistent across server restarts.'
+    );
+  }
+
   if (env.mongodbUri) {
     await connectMongoDB();
   } else {
-    console.warn(
-      '[Traffic Pilot] MONGODB_URI is not set. Accounts, audits, and admin routes require MONGODB_URI.'
-    );
+    console.warn('[Traffic Pilot] MONGODB_URI is not set. Audits and trial tracking require MONGODB_URI.');
   }
 
   const app = express();
   app.set('trust proxy', 1);
 
-  // Security headers
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '200kb' }));
+  app.use(express.json({ limit: '512kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '100kb' }));
   app.use(cookieParser());
-  app.use(csrfProtection);
+  app.use(originProtection);
 
   app.use('/api', apiRoutes);
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
 
-  // User-friendly JSON error handler for malformed payloads or unexpected server exceptions
   app.use(
     (
       err: unknown,
