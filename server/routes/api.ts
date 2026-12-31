@@ -23,6 +23,7 @@ import {
   runCompetitorIntelligenceJob,
 } from '../services/competitorIntelligence.ts';
 import { validatePublicWebsiteUrl } from '../services/ssrf.ts';
+import { isVercelRuntime, scheduleBackgroundTask } from '../utils/background.ts';
 import { toUserFriendlyError } from '../utils/userErrors.ts';
 
 const router = express.Router();
@@ -223,15 +224,17 @@ router.post(
         auditDate: new Date(),
       });
 
-      void runAnonymousAuditJob({
-        auditId: String(audit._id),
-        targetUrl: validated.normalizedUrl,
-        visitorIdHash: identity.visitorIdHash,
-        ipHash: identity.ipHash,
-        fingerprintHash: identity.fingerprintHash,
-      }).catch((err) => {
-        console.error('[Traffic Pilot] Background audit error:', err);
-      });
+      scheduleBackgroundTask(
+        'Background audit',
+        runAnonymousAuditJob({
+          auditId: String(audit._id),
+          targetUrl: validated.normalizedUrl,
+          visitorIdHash: identity.visitorIdHash,
+          ipHash: identity.ipHash,
+          fingerprintHash: identity.fingerprintHash,
+          awaitCompetitors: isVercelRuntime(),
+        })
+      );
 
       return res.status(201).json({
         audit: serializeAudit(audit.toObject() as unknown as Record<string, unknown>),
@@ -360,22 +363,23 @@ router.post(
         }
       );
 
-      void runCompetitorIntelligenceJob({
-        auditId: id,
-        domain: String(audit.domain),
-        targetUrl: String(audit.url),
-        homepageTitle: String(seoMetrics.homepageTitle || ''),
-        homepageMetaDescription: String(seoMetrics.homepageMetaDescription || ''),
-        homepageH1s: seoMetrics.h1Primary ? [String(seoMetrics.h1Primary)] : [],
-        homepageTextSnippet: `${String(seoMetrics.homepageTitle || '')} ${String(seoMetrics.homepageMetaDescription || '')} ${String(seoMetrics.h1Primary || '')}`.trim(),
-        homepageWordCount: Number(contentMetrics.homepageWordCount || 0),
-        homepageHasSchema: Boolean(seoMetrics.hasJsonLd),
-        homepageInternalLinksCount: Number(contentMetrics.internalLinksCount || 0),
-        pagesSummary,
-        forceRefresh,
-      }).catch((err) => {
-        console.error('[Traffic Pilot] Competitor trigger error:', err);
-      });
+      scheduleBackgroundTask(
+        'Competitor intelligence',
+        runCompetitorIntelligenceJob({
+          auditId: id,
+          domain: String(audit.domain),
+          targetUrl: String(audit.url),
+          homepageTitle: String(seoMetrics.homepageTitle || ''),
+          homepageMetaDescription: String(seoMetrics.homepageMetaDescription || ''),
+          homepageH1s: seoMetrics.h1Primary ? [String(seoMetrics.h1Primary)] : [],
+          homepageTextSnippet: `${String(seoMetrics.homepageTitle || '')} ${String(seoMetrics.homepageMetaDescription || '')} ${String(seoMetrics.h1Primary || '')}`.trim(),
+          homepageWordCount: Number(contentMetrics.homepageWordCount || 0),
+          homepageHasSchema: Boolean(seoMetrics.hasJsonLd),
+          homepageInternalLinksCount: Number(contentMetrics.internalLinksCount || 0),
+          pagesSummary,
+          forceRefresh,
+        })
+      );
 
       const updated = await AuditModel.findOne({ _id: id }).lean();
       return res.status(202).json({

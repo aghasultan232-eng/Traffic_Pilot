@@ -204,8 +204,9 @@ export async function runAnonymousAuditJob(params: {
   visitorIdHash: string;
   ipHash: string;
   fingerprintHash: string;
+  awaitCompetitors?: boolean;
 }) {
-  const { auditId, targetUrl, visitorIdHash, ipHash, fingerprintHash } = params;
+  const { auditId, targetUrl, visitorIdHash, ipHash, fingerprintHash, awaitCompetitors } = params;
   activeAuditJobs.add(auditId);
 
   try {
@@ -491,7 +492,8 @@ export async function runAnonymousAuditJob(params: {
 
     await updateStep(auditId, 8, 'completed', 'Audit report ready');
 
-    // Fire-and-forget async competitor discovery so it never delays or fails the main audit.
+    // Launch async competitor discovery so it never delays or fails the main audit.
+    // On Vercel serverless, awaiting it inside waitUntil keeps the container alive until done.
     const competitorInput = buildCompetitorJobInputFromCrawledPages(
       auditId,
       fullCrawl.domain,
@@ -499,9 +501,12 @@ export async function runAnonymousAuditJob(params: {
       avail.homepage,
       fullCrawl.pages
     );
-    void runCompetitorIntelligenceJob(competitorInput).catch((compErr) => {
+    const compPromise = runCompetitorIntelligenceJob(competitorInput).catch((compErr) => {
       console.error('[Traffic Pilot] Background competitor job error:', compErr);
     });
+    if (awaitCompetitors) {
+      await compPromise;
+    }
   } catch (err) {
     const rawMessage = err instanceof Error ? err.message : 'Website audit failed';
     console.error('[Traffic Pilot Audit Runner] Failed:', rawMessage);

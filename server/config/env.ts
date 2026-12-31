@@ -15,7 +15,11 @@ export const env = {
     return (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
   },
   get mongodbUri(): string {
-    return (process.env.MONGODB_URI || '').trim();
+    const raw = (process.env.MONGODB_URI || '').trim();
+    if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+      return raw.slice(1, -1).trim();
+    }
+    return raw;
   },
   get trialSecret(): string {
     return (
