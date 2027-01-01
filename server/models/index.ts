@@ -64,6 +64,9 @@ const auditSchema = new Schema(
     competitorError: { type: String, default: null },
     competitorUpdatedAt: { type: Date, default: null },
     competitorIntelligence: { type: Schema.Types.Mixed, default: null },
+    targetCountry: { type: String, default: 'us' },
+    targetLanguage: { type: String, default: 'en' },
+    isAgencyAudit: { type: Boolean, default: false },
   },
   {
     collection: 'Audits',
@@ -133,3 +136,75 @@ export const CompetitorCacheModel =
   mongoose.models.CompetitorIntelligence ||
   mongoose.model('CompetitorIntelligence', competitorCacheSchema);
 
+// ==================== 4. TENANT-SCOPED WHITE-LABEL BRAND SETTINGS ====================
+// Persists buyer/agency branding in MongoDB so updates survive restarts without editing env vars.
+// Strictly scoped by tenantId (unique) so one tenant's branding cannot overwrite or leak to another.
+const brandSettingsSchema = new Schema(
+  {
+    tenantId: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+      default: 'default',
+      index: true,
+    },
+    customDomain: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: undefined,
+    },
+    brandName: { type: String, required: true, trim: true, maxlength: 60 },
+    brandTagline: { type: String, default: '', trim: true, maxlength: 120 },
+    logoDataUrl: { type: String, default: '', maxlength: 450000 },
+    primaryColor: { type: String, default: '#2563EB', trim: true, maxlength: 7 },
+    ctaLabel: { type: String, default: 'Get Full Access', trim: true, maxlength: 40 },
+    ctaUrl: { type: String, default: '', trim: true, maxlength: 300 },
+    contactEmail: { type: String, default: '', trim: true, maxlength: 120 },
+    agencyWebsite: { type: String, default: '', trim: true, maxlength: 300 },
+    updatedBy: { type: String, default: 'admin', trim: true, maxlength: 60 },
+  },
+  {
+    collection: 'BrandSettings',
+    timestamps: true,
+  }
+);
+
+brandSettingsSchema.index({ customDomain: 1 }, { unique: true, sparse: true });
+
+export type BrandSettingsDoc = InferSchemaType<typeof brandSettingsSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const BrandSettingsModel =
+  mongoose.models.BrandSettings || mongoose.model('BrandSettings', brandSettingsSchema);
+
+// ==================== 5. TENANT-SCOPED ADMIN CREDENTIALS ====================
+// Stores scrypt-hashed admin passwords per tenantId for first-run claiming when ADMIN_ACCESS_KEY is unset.
+// When ADMIN_ACCESS_KEY env var is configured, it always takes precedence over this record.
+const adminCredentialSchema = new Schema(
+  {
+    tenantId: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+      default: 'default',
+      index: true,
+    },
+    passwordHash: { type: String, required: true },
+    tokenVersion: { type: Number, default: 1, required: true },
+  },
+  {
+    collection: 'AdminCredentials',
+    timestamps: true,
+  }
+);
+
+export type AdminCredentialDoc = InferSchemaType<typeof adminCredentialSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const AdminCredentialModel =
+  mongoose.models.AdminCredential || mongoose.model('AdminCredential', adminCredentialSchema);

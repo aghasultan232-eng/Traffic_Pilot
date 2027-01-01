@@ -5,19 +5,24 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  Download,
   FileText,
   Gauge,
   Globe,
   Info,
   Lightbulb,
+  Loader2,
   Monitor,
   Smartphone,
   Wrench,
 } from 'lucide-react';
-import type { AuditFinding, AuditReport } from '../types';
+import { downloadIssuesCsv } from '../lib/csvExport';
+import { downloadAuditPdf } from '../lib/pdfExport';
+import type { AuditFinding, AuditReport, PublicBrandingConfig } from '../types';
 
 interface AuditResultsProps {
   audit: AuditReport;
+  branding?: PublicBrandingConfig;
 }
 
 type ResultTab = 'overview' | 'issues' | 'suggestions' | 'pages';
@@ -122,9 +127,24 @@ function ScoreRing({ score, label }: { score: number; label: string }) {
   );
 }
 
-export function AuditResults({ audit }: AuditResultsProps) {
+export function AuditResults({ audit, branding }: AuditResultsProps) {
   const [activeTab, setActiveTab] = useState<ResultTab>('overview');
   const [severityFilter, setSeverityFilter] = useState<'all' | 'critical' | 'high' | 'medium' | 'low'>('all');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    setPdfError(null);
+    try {
+      await downloadAuditPdf(audit, branding);
+    } catch (err) {
+      console.error('[Traffic Pilot] PDF export failed:', err);
+      setPdfError('Unable to generate PDF right now. Please try again.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const findings = useMemo(() => (Array.isArray(audit.findings) ? audit.findings : []), [audit.findings]);
   const recommendations = useMemo(
@@ -201,10 +221,16 @@ export function AuditResults({ audit }: AuditResultsProps) {
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Website Audit Report</span>
               <span aria-hidden="true">·</span>
               <span>{auditTime}</span>
+              {audit.targetCountry && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="uppercase">{audit.targetCountry}</span>
+                </>
+              )}
             </div>
             <h2 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-white truncate">
               {audit.domain}
@@ -220,14 +246,46 @@ export function AuditResults({ audit }: AuditResultsProps) {
             </a>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
-            <span>HTTP {audit.crawlSummary?.homepageStatus ?? 'N/A'}</span>
-            <span aria-hidden="true">·</span>
-            <span>{formatMs(audit.crawlSummary?.homepageTtfbMs)} TTFB</span>
-            <span aria-hidden="true">·</span>
-            <span>{audit.crawlSummary?.isHttps ? 'HTTPS Secured' : 'No HTTPS'}</span>
-            <span aria-hidden="true">·</span>
-            <span>{audit.crawlSummary?.pagesCrawled ?? crawledPages.length} page(s)</span>
+          <div className="flex flex-col sm:items-end gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={downloadingPdf}
+              title={
+                audit.competitorIntelligence
+                  ? 'Download full PDF report including Competitor Intelligence'
+                  : 'Download PDF report of this audit'
+              }
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-blue-800 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              {downloadingPdf ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Preparing PDF...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>Download PDF</span>
+                </>
+              )}
+            </button>
+
+            {pdfError && (
+              <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                {pdfError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              <span>HTTP {audit.crawlSummary?.homepageStatus ?? 'N/A'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatMs(audit.crawlSummary?.homepageTtfbMs)} TTFB</span>
+              <span aria-hidden="true">·</span>
+              <span>{audit.crawlSummary?.isHttps ? 'HTTPS Secured' : 'No HTTPS'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{audit.crawlSummary?.pagesCrawled ?? crawledPages.length} page(s)</span>
+            </div>
           </div>
         </div>
 
@@ -556,21 +614,33 @@ export function AuditResults({ audit }: AuditResultsProps) {
             <h3 className="font-display text-lg font-semibold text-slate-950 dark:text-white">
               Detected SEO &amp; Technical Issues
             </h3>
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
-              {(['all', 'critical', 'high', 'medium', 'low'] as const).map((lvl) => (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                {(['all', 'critical', 'high', 'medium', 'low'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setSeverityFilter(lvl)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize cursor-pointer whitespace-nowrap ${
+                      severityFilter === lvl
+                        ? 'bg-white dark:bg-slate-950 text-slate-950 dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+              {findings.length > 0 && (
                 <button
-                  key={lvl}
                   type="button"
-                  onClick={() => setSeverityFilter(lvl)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize cursor-pointer whitespace-nowrap ${
-                    severityFilter === lvl
-                      ? 'bg-white dark:bg-slate-950 text-slate-950 dark:text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+                  onClick={() => downloadIssuesCsv(audit)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  {lvl}
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
                 </button>
-              ))}
+              )}
             </div>
           </div>
 

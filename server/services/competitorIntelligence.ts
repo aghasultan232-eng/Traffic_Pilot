@@ -666,7 +666,11 @@ interface RawSerpHit {
   position: number;
 }
 
-async function searchSerperOrganic(query: string): Promise<RawSerpHit[]> {
+async function searchSerperOrganic(
+  query: string,
+  countryCode = 'us',
+  languageCode = 'en'
+): Promise<RawSerpHit[]> {
   if (!env.serperApiKey) return [];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
@@ -682,8 +686,8 @@ async function searchSerperOrganic(query: string): Promise<RawSerpHit[]> {
       body: JSON.stringify({
         q: query,
         num: 10,
-        gl: 'us',
-        hl: 'en',
+        gl: countryCode,
+        hl: languageCode,
       }),
     });
 
@@ -1639,6 +1643,8 @@ export interface CompetitorJobInput {
   homepageHasSchema: boolean;
   homepageInternalLinksCount: number;
   pagesSummary: Array<{ url: string; title: string; h1: string; metaDescription: string }>;
+  countryCode?: string;
+  languageCode?: string;
   forceRefresh?: boolean;
 }
 
@@ -1647,7 +1653,9 @@ export function buildCompetitorJobInputFromCrawledPages(
   domain: string,
   targetUrl: string,
   homepage: CrawledPageData,
-  pages: CrawledPageData[]
+  pages: CrawledPageData[],
+  countryCode = 'us',
+  languageCode = 'en'
 ): CompetitorJobInput {
   return {
     auditId,
@@ -1666,6 +1674,8 @@ export function buildCompetitorJobInputFromCrawledPages(
       h1: p.h1s[0] || '',
       metaDescription: p.metaDescription,
     })),
+    countryCode,
+    languageCode,
   };
 }
 
@@ -1674,10 +1684,13 @@ export async function runCompetitorIntelligencePipeline(
   onProgress?: (progress: number, detail: string) => Promise<void>
 ): Promise<{ status: 'completed' | 'unavailable'; report?: CompetitorIntelligenceReport; reason?: string }> {
   const domain = normalizeRootDomain(input.domain);
+  const countryCode = (input.countryCode || 'us').toLowerCase().slice(0, 5);
+  const languageCode = (input.languageCode || 'en').toLowerCase().slice(0, 5);
+  const cacheKey = countryCode === 'us' && languageCode === 'en' ? domain : `${domain}__${countryCode}_${languageCode}`;
 
-  // Check MongoDB domain cache first
+  // Check MongoDB domain+market cache first
   if (!input.forceRefresh) {
-    const cachedDoc = await CompetitorCacheModel.findOne({ domain }).lean().catch(() => null);
+    const cachedDoc = await CompetitorCacheModel.findOne({ domain: cacheKey }).lean().catch(() => null);
     if (cachedDoc && cachedDoc.report && cachedDoc.generatedAt) {
       const ageMs = Date.now() - new Date(cachedDoc.generatedAt).getTime();
       const report = cachedDoc.report as CompetitorIntelligenceReport;
@@ -1711,11 +1724,14 @@ export async function runCompetitorIntelligencePipeline(
   });
 
   // Stage 2: Execute real organic Google searches via Serper API
-  await onProgress?.(32, `Searching live organic results across ${targetProfile.searchQueries.length} queries`);
+  await onProgress?.(
+    32,
+    `Searching live organic results (${countryCode.toUpperCase()}/${languageCode}) across ${targetProfile.searchQueries.length} queries`
+  );
   const allSerpHitsNested = await mapWithConcurrency(
     targetProfile.searchQueries,
     3,
-    (q) => searchSerperOrganic(q)
+    (q) => searchSerperOrganic(q, countryCode, languageCode)
   );
   const allSerpHits = allSerpHitsNested.flat();
 
@@ -1850,12 +1866,12 @@ export async function runCompetitorIntelligencePipeline(
     ],
   };
 
-  // Persist to domain cache collection
+  // Persist to domain+market cache collection
   await CompetitorCacheModel.updateOne(
-    { domain },
+    { domain: cacheKey },
     {
       $set: {
-        domain,
+        domain: cacheKey,
         targetUrl: input.targetUrl,
         report,
         generatedAt: new Date(),

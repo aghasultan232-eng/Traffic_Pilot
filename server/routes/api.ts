@@ -6,12 +6,16 @@ import {
   isMongoConfigured,
   isMongoConnected,
 } from '../config/db.ts';
-import { getPublicConfigStatus } from '../config/env.ts';
+import { getPublicBrandingConfig, getPublicConfigStatus } from '../config/env.ts';
 import {
   buildBrowserTrialQuery,
   buildLifetimeTrialQuery,
+  clearAgencyCookie,
+  hasValidAgencySession,
   rateLimit,
   resolveVisitorIdentity,
+  setAgencyCookie,
+  verifyAgencyAccessKey,
 } from '../middleware/trial.ts';
 import { AuditModel, TrialRecordModel } from '../models/index.ts';
 import {
@@ -34,6 +38,24 @@ const TRIAL_USED_MESSAGE =
 function sanitizeUrlInput(value: unknown): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, 500);
+}
+
+const ALLOWED_MARKETS = new Map<string, { country: string; language: string }>([
+  ['us', { country: 'us', language: 'en' }],
+  ['uk', { country: 'gb', language: 'en' }],
+  ['gb', { country: 'gb', language: 'en' }],
+  ['ca', { country: 'ca', language: 'en' }],
+  ['au', { country: 'au', language: 'en' }],
+  ['pk', { country: 'pk', language: 'en' }],
+  ['ae', { country: 'ae', language: 'en' }],
+  ['in', { country: 'in', language: 'en' }],
+  ['de', { country: 'de', language: 'de' }],
+  ['fr', { country: 'fr', language: 'fr' }],
+]);
+
+function resolveMarket(input: unknown): { country: string; language: string } {
+  const key = typeof input === 'string' ? input.trim().toLowerCase() : 'us';
+  return ALLOWED_MARKETS.get(key) || { country: 'us', language: 'en' };
 }
 
 function serializeAudit(doc: Record<string, unknown>) {
@@ -69,6 +91,32 @@ async function requireMongo(_req: Request, res: Response, next: NextFunction) {
   return next();
 }
 
+// ==================== PUBLIC WHITE-LABEL CONFIG ====================
+router.get('/config', (req, res) => {
+  return res.json({
+    ...getPublicBrandingConfig(),
+    agencyAuthenticated: hasValidAgencySession(req),
+  });
+});
+
+// ==================== OPTIONAL AGENCY STAFF ACCESS ====================
+router.post('/agency/login', rateLimit('agency_login', 10, 15 * 60 * 1000), (req, res) => {
+  if (!getPublicConfigStatus().agencyAccessEnabled) {
+    return res.status(404).json({ error: 'Agency staff access is not enabled on this deployment.' });
+  }
+  const key = req.body?.accessKey;
+  if (!verifyAgencyAccessKey(key)) {
+    return res.status(401).json({ error: 'Invalid staff access key. Please check and try again.' });
+  }
+  setAgencyCookie(req, res);
+  return res.json({ ok: true, agencyAuthenticated: true });
+});
+
+router.post('/agency/logout', (req, res) => {
+  clearAgencyCookie(req, res);
+  return res.json({ ok: true, agencyAuthenticated: false });
+});
+
 // ==================== HEALTH CHECK ====================
 router.get('/health', async (_req, res) => {
   if (isMongoConfigured() && !isMongoConnected()) {
@@ -91,9 +139,23 @@ router.get(
   rateLimit('trial_status', 45, 60 * 1000),
   async (req, res) => {
     try {
+      const isAgency = hasValidAgencySession(req);
       const identity = resolveVisitorIdentity(req, res);
       const lifetimeQuery = buildLifetimeTrialQuery(identity);
       const browserQuery = buildBrowserTrialQuery(identity);
+
+      if (isAgency) {
+        const latestAgencyAudit = await AuditModel.findOne({ ...browserQuery })
+          .sort({ createdAt: -1 })
+          .lean();
+        return res.json({
+          trialUsed: false,
+          agencyAuthenticated: true,
+          status: 'eligible',
+          message: null,
+          audit: latestAgencyAudit ? serializeAudit(latestAgencyAudit as Record<string, unknown>) : null,
+        });
+      }
 
       // Permanent lifetime check: visitorIdHash, browser fingerprintHash, OR HMAC ipHash
       const usedTrial = await TrialRecordModel.findOne({ ...lifetimeQuery, used: true })
@@ -109,6 +171,7 @@ router.get(
 
         return res.json({
           trialUsed: true,
+          agencyAuthenticated: false,
           status: 'trial_used',
           message: TRIAL_USED_MESSAGE,
           usedAt: usedTrial.usedAt ? new Date(usedTrial.usedAt).toISOString() : null,
@@ -126,6 +189,7 @@ router.get(
 
       return res.json({
         trialUsed: false,
+        agencyAuthenticated: false,
         status: 'eligible',
         message: null,
         audit: activeAudit ? serializeAudit(activeAudit as Record<string, unknown>) : null,
@@ -139,35 +203,39 @@ router.get(
   }
 );
 
-// ==================== START AUDIT (1 LIFETIME FREE TRIAL PER VISITOR & IP HASH) ====================
+// ==================== START AUDIT (1 LIFETIME FREE TRIAL PER VISITOR & IP HASH; UNLIMITED FOR AGENCY STAFF) ====================
 router.post(
   '/audit/start',
   requireMongo,
-  rateLimit('audit_start', 6, 10 * 60 * 1000),
+  rateLimit('audit_start', 20, 10 * 60 * 1000),
   async (req, res) => {
     try {
+      const isAgency = hasValidAgencySession(req);
       const identity = resolveVisitorIdentity(req, res);
       const lifetimeQuery = buildLifetimeTrialQuery(identity);
       const browserQuery = buildBrowserTrialQuery(identity);
+      const market = resolveMarket(req.body?.country);
 
-      // 1. Permanent lifetime enforcement: no daily/weekly/monthly resets
-      const existingTrial = await TrialRecordModel.findOne({ ...lifetimeQuery, used: true })
-        .sort({ usedAt: -1 })
-        .lean();
+      // 1. Permanent lifetime enforcement for public visitors (agency staff bypasses trial wall)
+      if (!isAgency) {
+        const existingTrial = await TrialRecordModel.findOne({ ...lifetimeQuery, used: true })
+          .sort({ usedAt: -1 })
+          .lean();
 
-      if (existingTrial) {
-        const ownedAudit = await AuditModel.findOne({
-          _id: existingTrial.auditId,
-          ...browserQuery,
-        }).lean();
+        if (existingTrial) {
+          const ownedAudit = await AuditModel.findOne({
+            _id: existingTrial.auditId,
+            ...browserQuery,
+          }).lean();
 
-        return res.status(403).json({
-          error: TRIAL_USED_MESSAGE,
-          code: 'TRIAL_USED',
-          status: 'trial_used',
-          trialUsed: true,
-          audit: ownedAudit ? serializeAudit(ownedAudit as Record<string, unknown>) : null,
-        });
+          return res.status(403).json({
+            error: TRIAL_USED_MESSAGE,
+            code: 'TRIAL_USED',
+            status: 'trial_used',
+            trialUsed: true,
+            audit: ownedAudit ? serializeAudit(ownedAudit as Record<string, unknown>) : null,
+          });
+        }
       }
 
       // 2. Prevent concurrent duplicate audits from the same visitor or network IP hash
@@ -222,6 +290,9 @@ router.post(
         currentStep: 0,
         steps: buildInitialAuditSteps(),
         auditDate: new Date(),
+        targetCountry: market.country,
+        targetLanguage: market.language,
+        isAgencyAudit: isAgency,
       });
 
       scheduleBackgroundTask(
@@ -232,6 +303,9 @@ router.post(
           visitorIdHash: identity.visitorIdHash,
           ipHash: identity.ipHash,
           fingerprintHash: identity.fingerprintHash,
+          isAgencyAudit: isAgency,
+          countryCode: market.country,
+          languageCode: market.language,
           awaitCompetitors: isVercelRuntime(),
         })
       );
@@ -269,13 +343,15 @@ router.get(
         return res.status(404).json({ error: 'Audit report not found.' });
       }
 
-      const trialUsed = Boolean(
-        await TrialRecordModel.exists({ ...lifetimeQuery, used: true })
-      );
+      const isAgency = hasValidAgencySession(req);
+      const trialUsed = isAgency
+        ? false
+        : Boolean(await TrialRecordModel.exists({ ...lifetimeQuery, used: true }));
 
       return res.json({
         audit: serializeAudit(audit as Record<string, unknown>),
         trialUsed,
+        agencyAuthenticated: isAgency,
         status: trialUsed ? 'trial_used' : 'eligible',
         message: trialUsed ? TRIAL_USED_MESSAGE : null,
       });
@@ -377,6 +453,8 @@ router.post(
           homepageHasSchema: Boolean(seoMetrics.hasJsonLd),
           homepageInternalLinksCount: Number(contentMetrics.internalLinksCount || 0),
           pagesSummary,
+          countryCode: String((audit as { targetCountry?: string }).targetCountry || 'us'),
+          languageCode: String((audit as { targetLanguage?: string }).targetLanguage || 'en'),
           forceRefresh,
         })
       );

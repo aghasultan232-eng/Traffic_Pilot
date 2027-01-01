@@ -204,9 +204,22 @@ export async function runAnonymousAuditJob(params: {
   visitorIdHash: string;
   ipHash: string;
   fingerprintHash: string;
+  isAgencyAudit?: boolean;
+  countryCode?: string;
+  languageCode?: string;
   awaitCompetitors?: boolean;
 }) {
-  const { auditId, targetUrl, visitorIdHash, ipHash, fingerprintHash, awaitCompetitors } = params;
+  const {
+    auditId,
+    targetUrl,
+    visitorIdHash,
+    ipHash,
+    fingerprintHash,
+    isAgencyAudit,
+    countryCode,
+    languageCode,
+    awaitCompetitors,
+  } = params;
   activeAuditJobs.add(auditId);
 
   try {
@@ -471,23 +484,25 @@ export async function runAnonymousAuditJob(params: {
       }
     );
 
-    // Permanently mark visitor and network IP hash as trial_used ONLY after successful completion.
-    // Never resets or expires. Duplicate ipHash inserts are safely ignored.
-    try {
-      await TrialRecordModel.create({
-        visitorIdHash,
-        ipHash,
-        fingerprintHash,
-        status: 'trial_used',
-        used: true,
-        auditId,
-        auditedDomain: fullCrawl.domain,
-        auditedUrl: fullCrawl.normalizedUrl,
-        usedAt: new Date(),
-      });
-    } catch (dupErr: unknown) {
-      const code = (dupErr as { code?: number })?.code;
-      if (code !== 11000) throw dupErr;
+    // Permanently mark visitor and network IP hash as trial_used ONLY after successful public completion.
+    // Agency staff audits skip trial consumption so teams can run unlimited client audits.
+    if (!isAgencyAudit) {
+      try {
+        await TrialRecordModel.create({
+          visitorIdHash,
+          ipHash,
+          fingerprintHash,
+          status: 'trial_used',
+          used: true,
+          auditId,
+          auditedDomain: fullCrawl.domain,
+          auditedUrl: fullCrawl.normalizedUrl,
+          usedAt: new Date(),
+        });
+      } catch (dupErr: unknown) {
+        const code = (dupErr as { code?: number })?.code;
+        if (code !== 11000) throw dupErr;
+      }
     }
 
     await updateStep(auditId, 8, 'completed', 'Audit report ready');
@@ -499,7 +514,9 @@ export async function runAnonymousAuditJob(params: {
       fullCrawl.domain,
       fullCrawl.normalizedUrl,
       avail.homepage,
-      fullCrawl.pages
+      fullCrawl.pages,
+      countryCode || 'us',
+      languageCode || 'en'
     );
     const compPromise = runCompetitorIntelligenceJob(competitorInput).catch((compErr) => {
       console.error('[Traffic Pilot] Background competitor job error:', compErr);

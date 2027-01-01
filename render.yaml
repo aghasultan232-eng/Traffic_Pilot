@@ -13,17 +13,25 @@ services:
         sync: false
       - key: MONGODB_URI
         sync: false
-      - key: JWT_SECRET
+      - key: TRIAL_SECRET
         generateValue: true
-      - key: INTEGRATION_ENCRYPTION_KEY
-        generateValue: true
-      - key: ADMIN_EMAIL
-        sync: false
-      - key: WHATSAPP_NUMBER
-        sync: false
-      - key: CONTACT_EMAIL
+      - key: SERPER_API_KEY
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: FREE_TRIAL_AUDIT_LIMIT
-        value: "3"
+      - key: PAGESPEED_API_KEY
+        sync: false
+      - key: BRAND_NAME
+        value: Traffic Pilot
+      - key: BRAND_TAGLINE
+        value: SEO & Website Audit Analyzer
+      - key: CTA_LABEL
+        value: Get Full Access
+      - key: CTA_URL
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: AGENCY_ACCESS_KEY
+        sync: false
+      - key: MAX_CRAWL_PAGES
+        value: "5"

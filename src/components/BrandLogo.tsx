@@ -4,6 +4,7 @@ interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
   tone?: 'auto' | 'light' | 'dark';
   showWordmark?: boolean;
+  brandName?: string;
   className?: string;
 }
 
@@ -17,6 +18,7 @@ export function BrandLogo({
   size = 'md',
   tone = 'auto',
   showWordmark = true,
+  brandName = 'Traffic Pilot',
   className = '',
 }: BrandLogoProps) {
   const gradId = useId().replace(/:/g, '');
@@ -56,7 +58,7 @@ export function BrandLogo({
       </svg>
       {showWordmark && (
         <span className={`font-display ${dims.text} font-bold tracking-tight ${textColor}`}>
-          Traffic Pilot
+          {brandName}
         </span>
       )}
     </span>

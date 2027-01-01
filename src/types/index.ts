@@ -178,6 +178,9 @@ export interface AuditReport {
   competitorError?: string | null;
   competitorUpdatedAt?: string | null;
   competitorIntelligence?: CompetitorIntelligenceReport | null;
+  targetCountry?: string;
+  targetLanguage?: string;
+  isAgencyAudit?: boolean;
 }
 
 export type CompetitorType = 'direct_business' | 'organic_seo' | 'content';
@@ -320,8 +323,20 @@ export interface CompetitorIntelligenceReport {
   limitations: string[];
 }
 
+export interface PublicBrandingConfig {
+  brandName: string;
+  brandTagline: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  contactEmail: string;
+  agencyAccessEnabled: boolean;
+  agencyAuthenticated: boolean;
+  maxCrawlPages: number;
+}
+
 export interface TrialStatusResponse {
   trialUsed: boolean;
+  agencyAuthenticated?: boolean;
   status?: 'eligible' | 'trial_used';
   message: string | null;
   usedAt?: string | null;

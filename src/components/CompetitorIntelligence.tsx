@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Download,
   FileText,
   Globe,
   Info,
@@ -17,6 +18,7 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
+import { downloadCompetitorsCsv } from '../lib/csvExport';
 import type {
   AuditReport,
   CompetitorProfile,
@@ -507,7 +509,7 @@ export function CompetitorIntelligence({
         </div>
 
         {activeTab !== 'advantage' && (
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {[
               { id: 'all' as TypeFilter, label: `All (${counts.all})` },
               { id: 'direct_business' as TypeFilter, label: `Direct (${counts.direct})` },
@@ -527,6 +529,14 @@ export function CompetitorIntelligence({
                 {f.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => downloadCompetitorsCsv(report.domain, report.competitors)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 bg-white dark:bg-slate-900 font-medium transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
           </div>
         )}
       </div>

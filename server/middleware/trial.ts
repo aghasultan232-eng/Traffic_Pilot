@@ -191,3 +191,59 @@ export function rateLimit(bucketName: string, maxRequests: number, windowMs: num
     return next();
   };
 }
+
+// ==================== OPTIONAL AGENCY STAFF UNLIMITED MODE ====================
+// Activated only when AGENCY_ACCESS_KEY is configured on the server.
+export const AGENCY_COOKIE_NAME = 'tp_agency';
+const AGENCY_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+export function verifyAgencyAccessKey(candidate: unknown): boolean {
+  const configured = env.agencyAccessKey;
+  if (!configured || typeof candidate !== 'string') return false;
+  const trimmed = candidate.trim();
+  if (!trimmed) return false;
+  const a = Buffer.from(hmacHash('agency_key', trimmed), 'hex');
+  const b = Buffer.from(hmacHash('agency_key', configured), 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function signAgencyToken(): string {
+  return hmacHash('agency_session', env.agencyAccessKey);
+}
+
+export function setAgencyCookie(req: Request, res: Response): void {
+  const secure = isSecureRequest(req);
+  res.cookie(AGENCY_COOKIE_NAME, signAgencyToken(), {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? 'none' : 'lax',
+    path: '/',
+    maxAge: AGENCY_COOKIE_MAX_AGE_MS,
+  });
+}
+
+export function clearAgencyCookie(req: Request, res: Response): void {
+  const secure = isSecureRequest(req);
+  res.clearCookie(AGENCY_COOKIE_NAME, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? 'none' : 'lax',
+    path: '/',
+  });
+}
+
+export function hasValidAgencySession(req: Request): boolean {
+  if (!env.agencyAccessKey) return false;
+  const raw = req.cookies?.[AGENCY_COOKIE_NAME];
+  if (typeof raw !== 'string' || !raw) return false;
+  const expected = signAgencyToken();
+  try {
+    const a = Buffer.from(raw, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}

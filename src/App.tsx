@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  KeyRound,
   Loader2,
   Lock,
   Moon,
@@ -16,10 +17,33 @@ import { AuditResults } from './components/AuditResults';
 import { CompetitorIntelligence } from './components/CompetitorIntelligence';
 import { ApiError, apiFetch, getErrorMessage, normalizeUrlPreview } from './lib/api';
 import { getClientSignal } from './lib/clientSignal';
-import type { AuditReport, TrialStatusResponse } from './types';
+import type { AuditReport, PublicBrandingConfig, TrialStatusResponse } from './types';
 
 const TRIAL_USED_COPY =
   'Your free trial has been used. Unlock full access to continue analyzing websites.';
+
+const DEFAULT_BRANDING: PublicBrandingConfig = {
+  brandName: 'Traffic Pilot',
+  brandTagline: 'SEO & Website Audit Analyzer',
+  ctaLabel: 'Get Full Access',
+  ctaUrl: '',
+  contactEmail: '',
+  agencyAccessEnabled: false,
+  agencyAuthenticated: false,
+  maxCrawlPages: 5,
+};
+
+const MARKET_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'us', label: 'United States' },
+  { value: 'uk', label: 'United Kingdom' },
+  { value: 'ca', label: 'Canada' },
+  { value: 'au', label: 'Australia' },
+  { value: 'pk', label: 'Pakistan' },
+  { value: 'ae', label: 'UAE' },
+  { value: 'in', label: 'India' },
+  { value: 'de', label: 'Germany' },
+  { value: 'fr', label: 'France' },
+];
 
 type Theme = 'light' | 'dark';
 
@@ -34,7 +58,9 @@ function getInitialTheme(): Theme {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [branding, setBranding] = useState<PublicBrandingConfig>(DEFAULT_BRANDING);
   const [urlInput, setUrlInput] = useState('');
+  const [market, setMarket] = useState('us');
   const [initializing, setInitializing] = useState(true);
   const [trialUsed, setTrialUsed] = useState(false);
   const [trialMessage, setTrialMessage] = useState<string | null>(null);
@@ -42,6 +68,10 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [staffKeyInput, setStaffKeyInput] = useState('');
+  const [staffSubmitting, setStaffSubmitting] = useState(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
   const [startingCompetitors, setStartingCompetitors] = useState(false);
 
   const pollTimerRef = useRef<number | null>(null);
@@ -63,6 +93,11 @@ export default function App() {
       // ignore storage failure
     }
   }, [theme]);
+
+  useEffect(() => {
+    const label = branding.brandName || 'Traffic Pilot';
+    document.title = branding.brandTagline ? `${label} — ${branding.brandTagline}` : label;
+  }, [branding.brandName, branding.brandTagline]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -88,6 +123,7 @@ export default function App() {
       const res = await apiFetch<{
         audit: AuditReport;
         trialUsed: boolean;
+        agencyAuthenticated?: boolean;
         message: string | null;
       }>(`/api/audit/${encodeURIComponent(auditId)}`);
 
@@ -115,14 +151,20 @@ export default function App() {
         const res = await apiFetch<{
           audit: AuditReport;
           trialUsed: boolean;
+          agencyAuthenticated?: boolean;
           message: string | null;
         }>(`/api/audit/${encodeURIComponent(auditId)}`);
 
         setAudit(res.audit);
 
         if (res.audit.auditStatus === 'completed') {
-          setTrialUsed(true);
-          setTrialMessage(res.message || TRIAL_USED_COPY);
+          const isAgency = Boolean(res.agencyAuthenticated);
+          const used = Boolean(res.trialUsed) && !isAgency;
+          setTrialUsed(used);
+          setTrialMessage(used ? res.message || TRIAL_USED_COPY : null);
+          if (typeof res.agencyAuthenticated === 'boolean') {
+            setBranding((prev) => ({ ...prev, agencyAuthenticated: isAgency }));
+          }
           setSubmitting(false);
           if (scrolledForAuditRef.current !== auditId) {
             scrolledForAuditRef.current = auditId;
@@ -158,22 +200,64 @@ export default function App() {
     [pollCompetitors, stopPolling]
   );
 
+  const refreshTrialStatus = useCallback(
+    async (options?: { syncAudit?: boolean }) => {
+      const signal = await getClientSignal();
+      const res = await apiFetch<TrialStatusResponse>('/api/trial/status', {
+        headers: signal ? { 'X-Client-Signal': signal } : undefined,
+      });
+      const isAgency = Boolean(res.agencyAuthenticated);
+      setBranding((prev) => ({ ...prev, agencyAuthenticated: isAgency }));
+      setTrialUsed(Boolean(res.trialUsed) && !isAgency);
+      setTrialMessage(res.trialUsed && !isAgency ? res.message || TRIAL_USED_COPY : null);
+
+      if (options?.syncAudit && res.audit) {
+        setAudit(res.audit);
+        setUrlInput(res.audit.url || '');
+        if (res.audit.targetCountry) {
+          setMarket(res.audit.targetCountry === 'gb' ? 'uk' : res.audit.targetCountry);
+        }
+        if (res.audit.auditStatus === 'queued' || res.audit.auditStatus === 'running') {
+          setSubmitting(true);
+          void pollAudit(res.audit._id);
+        } else if (res.audit.competitorStatus === 'running') {
+          void pollCompetitors(res.audit._id);
+        }
+      }
+    },
+    [pollAudit, pollCompetitors]
+  );
+
   useEffect(() => {
     let active = true;
     const init = async () => {
       try {
+        const configPromise = apiFetch<PublicBrandingConfig>('/api/config').catch(() => null);
         const signal = await getClientSignal();
-        const res = await apiFetch<TrialStatusResponse>('/api/trial/status', {
-          headers: signal ? { 'X-Client-Signal': signal } : undefined,
-        });
+        const [cfg, res] = await Promise.all([
+          configPromise,
+          apiFetch<TrialStatusResponse>('/api/trial/status', {
+            headers: signal ? { 'X-Client-Signal': signal } : undefined,
+          }),
+        ]);
         if (!active) return;
 
-        setTrialUsed(Boolean(res.trialUsed));
-        setTrialMessage(res.message || (res.trialUsed ? TRIAL_USED_COPY : null));
+        const isAgency = Boolean(res.agencyAuthenticated || cfg?.agencyAuthenticated);
+        if (cfg) {
+          setBranding({ ...DEFAULT_BRANDING, ...cfg, agencyAuthenticated: isAgency });
+        } else {
+          setBranding((prev) => ({ ...prev, agencyAuthenticated: isAgency }));
+        }
+
+        setTrialUsed(Boolean(res.trialUsed) && !isAgency);
+        setTrialMessage(res.trialUsed && !isAgency ? res.message || TRIAL_USED_COPY : null);
 
         if (res.audit) {
           setAudit(res.audit);
           setUrlInput(res.audit.url || '');
+          if (res.audit.targetCountry) {
+            setMarket(res.audit.targetCountry === 'gb' ? 'uk' : res.audit.targetCountry);
+          }
           if (res.audit.auditStatus === 'queued' || res.audit.auditStatus === 'running') {
             setSubmitting(true);
             void pollAudit(res.audit._id);
@@ -232,7 +316,7 @@ export default function App() {
       const clientSignal = await getClientSignal();
       const res = await apiFetch<{ audit: AuditReport }>('/api/audit/start', {
         method: 'POST',
-        body: JSON.stringify({ url: normalized, clientSignal }),
+        body: JSON.stringify({ url: normalized, country: market, clientSignal }),
       });
 
       setAudit(res.audit);
@@ -252,6 +336,39 @@ export default function App() {
     }
   };
 
+  const handleStaffLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStaffError(null);
+    if (!staffKeyInput.trim()) {
+      setStaffError('Please enter your staff access key.');
+      return;
+    }
+    setStaffSubmitting(true);
+    try {
+      await apiFetch<{ ok: boolean; agencyAuthenticated: boolean }>('/api/agency/login', {
+        method: 'POST',
+        body: JSON.stringify({ accessKey: staffKeyInput }),
+      });
+      setStaffKeyInput('');
+      setStaffModalOpen(false);
+      setError(null);
+      await refreshTrialStatus({ syncAudit: false });
+    } catch (err) {
+      setStaffError(getErrorMessage(err, 'Invalid staff access key. Please try again.'));
+    } finally {
+      setStaffSubmitting(false);
+    }
+  };
+
+  const handleStaffLogout = async () => {
+    try {
+      await apiFetch('/api/agency/logout', { method: 'POST', body: JSON.stringify({}) });
+      await refreshTrialStatus({ syncAudit: false });
+    } catch {
+      setBranding((prev) => ({ ...prev, agencyAuthenticated: false }));
+    }
+  };
+
   const isRunning =
     submitting || audit?.auditStatus === 'queued' || audit?.auditStatus === 'running';
   const totalSteps = audit?.steps?.length || 8;
@@ -267,7 +384,7 @@ export default function App() {
         {/* Minimal top bar: logo and light/dark toggle only */}
         <header className="w-full px-6 py-5 bg-white/80 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800/80 backdrop-blur-sm">
           <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
-            <BrandLogo size="md" tone="auto" />
+            <BrandLogo size="md" tone="auto" brandName={branding.brandName} />
             <button
               type="button"
               onClick={toggleTheme}
@@ -326,14 +443,26 @@ export default function App() {
                   <p className="text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 leading-relaxed max-w-md mx-auto">
                     {trialMessage || TRIAL_USED_COPY}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setAccessModalOpen(true)}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Get Full Access</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  {branding.ctaUrl ? (
+                    <a
+                      href={branding.ctaUrl}
+                      target={branding.ctaUrl.startsWith('mailto:') ? undefined : '_blank'}
+                      rel={branding.ctaUrl.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>{branding.ctaLabel || 'Get Full Access'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAccessModalOpen(true)}
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>{branding.ctaLabel || 'Get Full Access'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               ) : (
                 <form
@@ -356,9 +485,23 @@ export default function App() {
                         }}
                         placeholder="https://example.com"
                         aria-label="Website URL"
-                        className="w-full pl-11 pr-4 py-3 text-sm sm:text-base text-slate-950 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 bg-transparent rounded-xl focus:outline-none disabled:opacity-60"
+                        className="w-full pl-11 pr-3 py-3 text-sm sm:text-base text-slate-950 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 bg-transparent rounded-xl focus:outline-none disabled:opacity-60"
                       />
                     </div>
+                    <select
+                      value={market}
+                      disabled={isRunning}
+                      onChange={(e) => setMarket(e.target.value)}
+                      aria-label="Target market"
+                      title="Target search country for competitor discovery"
+                      className="px-3 py-2.5 sm:py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      {MARKET_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="submit"
                       disabled={isRunning}
@@ -399,7 +542,9 @@ export default function App() {
 
               {!trialUsed && !isRunning && !initializing && (
                 <p className="mt-3.5 text-xs text-slate-500 dark:text-slate-400">
-                  One free website audit included — no account required.
+                  {branding.agencyAuthenticated
+                    ? 'Agency mode active — unlimited client audits enabled.'
+                    : 'One free website audit included — no account required.'}
                 </p>
               )}
             </motion.div>
@@ -486,7 +631,7 @@ export default function App() {
           <div ref={resultsRef}>
             {audit && audit.auditStatus === 'completed' && (
               <>
-                <AuditResults audit={audit} />
+                <AuditResults audit={audit} branding={branding} />
                 <CompetitorIntelligence
                   audit={audit}
                   onStartOrRetry={handleStartOrRetryCompetitors}
@@ -496,6 +641,50 @@ export default function App() {
             )}
           </div>
         </main>
+
+        <footer className="w-full px-6 py-5 border-t border-slate-200/70 dark:border-slate-800/70 text-xs text-slate-500 dark:text-slate-400">
+          <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
+              <span>{branding.brandName}</span>
+              {branding.contactEmail && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={`mailto:${branding.contactEmail}`}
+                    className="hover:text-slate-900 dark:hover:text-white transition-colors"
+                  >
+                    {branding.contactEmail}
+                  </a>
+                </>
+              )}
+            </div>
+            {branding.agencyAccessEnabled && (
+              <div className="flex items-center gap-3">
+                {branding.agencyAuthenticated ? (
+                  <button
+                    type="button"
+                    onClick={handleStaffLogout}
+                    className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Agency mode active · Sign out</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffError(null);
+                      setStaffModalOpen(true);
+                    }}
+                    className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    Staff access
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </footer>
 
         {/* Full Access Placeholder Modal (no payment processing yet) */}
         <AnimatePresence>
@@ -536,9 +725,22 @@ export default function App() {
                   Full Access Coming Soon
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Your one-time free audit report remains available on this page. Full access
-                  checkout is not enabled yet — online enrollment for unlimited website audits will
-                  be available soon.
+                  Your one-time free audit report remains available on this page.
+                  {branding.contactEmail ? (
+                    <>
+                      {' '}
+                      Contact{' '}
+                      <a
+                        href={`mailto:${branding.contactEmail}`}
+                        className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        {branding.contactEmail}
+                      </a>{' '}
+                      to request full access and unlimited website audits.
+                    </>
+                  ) : (
+                    ' Full access checkout is not enabled yet — reach out to our team for unlimited website audits.'
+                  )}
                 </p>
                 <div className="pt-2 flex justify-end">
                   <button
@@ -550,6 +752,88 @@ export default function App() {
                   </button>
                 </div>
               </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Optional Agency Staff Unlimited Access Modal */}
+        <AnimatePresence>
+          {staffModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setStaffModalOpen(false)}
+                className="fixed inset-0 bg-slate-950/50 dark:bg-slate-950/75 backdrop-blur-[2px]"
+              />
+              <motion.form
+                onSubmit={handleStaffLogin}
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                transition={{ duration: 0.18 }}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="staff-access-title"
+                className="relative z-10 w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-7 shadow-xl space-y-4"
+              >
+                <button
+                  type="button"
+                  onClick={() => setStaffModalOpen(false)}
+                  aria-label="Close"
+                  className="absolute right-4 top-4 p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                  <KeyRound className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+                </div>
+                <div>
+                  <h2
+                    id="staff-access-title"
+                    className="font-display text-lg font-bold text-slate-950 dark:text-white"
+                  >
+                    Agency Staff Access
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Enter your team passcode to run unlimited client audits without using the public trial.
+                  </p>
+                </div>
+                <input
+                  type="password"
+                  value={staffKeyInput}
+                  onChange={(e) => {
+                    setStaffKeyInput(e.target.value);
+                    if (staffError) setStaffError(null);
+                  }}
+                  placeholder="Staff access key"
+                  autoComplete="current-password"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-950 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                />
+                {staffError && (
+                  <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                    {staffError}
+                  </p>
+                )}
+                <div className="pt-1 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStaffModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={staffSubmitting}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {staffSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Unlock</span>
+                  </button>
+                </div>
+              </motion.form>
             </div>
           )}
         </AnimatePresence>
